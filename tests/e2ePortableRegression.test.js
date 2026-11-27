@@ -83,16 +83,40 @@ test('URL scenario 104 resolves blocked resources through the native runtime API
   await urlSafetyScenarios.find(scenario => scenario.id === '104').run(fixture());
 });
 
-test('localized keyboard scenario requests native install readiness before its unchanged locale assertions', () => {
+test('every accessibility scenario requires native catalog readiness and retains its own viewport mode', () => {
   const registrations = new Map();
   const source = readFileSync(new URL('../e2e/accessibility.spec.mjs', import.meta.url), 'utf8')
     .replace(/^import[^\n]+\n/gm, '');
   runInNewContext(source, { accessibilityScenarios, test(title, options) {
     registrations.set(title, Array.from(options.tag || []));
   } });
-  const localized = accessibilityScenarios.find(scenario => scenario.id === '52');
-  assert.ok(registrations.get(localized.title).includes('@native-i18n'));
-  for (const scenario of accessibilityScenarios.filter(scenario => scenario.id !== '52')) {
-    assert.equal(registrations.get(scenario.title).includes('@native-i18n'), false, scenario.id);
+  assert.equal(registrations.size, accessibilityScenarios.length);
+  for (const scenario of accessibilityScenarios) {
+    const tags = registrations.get(scenario.title);
+    assert.ok(tags.includes('@native-i18n'), scenario.id);
+    assert.equal(tags.includes('@native-visibility'), Boolean(scenario.nativeViewport), scenario.id);
   }
+});
+
+test('blocking screens reject an empty native catalog before reading expected labels or opening a target tab', async () => {
+  const id = 'a'.repeat(32), calls = [], attachments = [];
+  const globals = { chrome: { runtime: { id, getManifest: () => ({ default_locale: 'en' }),
+    getURL: name => `chrome-extension://${id}/${name}` },
+    i18n: { getUILanguage: () => 'en-US', getMessage: () => '' } } };
+  const page = { async evaluate(fn) {
+    calls.push('evaluate');
+    return structuredClone(await runInNewContext(`(${fn.toString()})()`, globals));
+  } };
+  const e = { id, testInfo: { async attach(name, attachment) {
+    attachments.push({ name, snapshot: JSON.parse(attachment.body) });
+  } },
+    async seed() {}, async openOptions() { return page; }, async reconcile() {},
+    async state() { calls.push('state'); },
+    async newPage() { throw new Error('localized UI must not run with an empty native catalog'); }
+  };
+  await assert.rejects(accessibilityScenarios.find(scenario => scenario.id === '64').run(e), /Native i18n binding failed/);
+  assert.deepEqual(calls, ['evaluate']);
+  assert.equal(attachments[0].name, 'blocking-control-native-i18n');
+  assert.ok(Object.values(attachments[0].snapshot.messages).every(message => message === ''));
+  assert.ok(Object.values(attachments[0].snapshot.predefinedMessages).every(message => message === ''));
 });

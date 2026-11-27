@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { inBackground } from './scheduled-expiry-probes.mjs';
+import { requireNativeI18n } from './native-i18n.mjs';
 
 async function poll(read, check, label) {
   const deadline = Date.now() + 15000;
@@ -71,6 +72,7 @@ export const blockingPageScenarios = [{
     await e.seed({ pro: true, rules });
     const control = await e.openOptions();
     await e.reconcile(control); // Apply the seeded profile once, before observations.
+    await requireNativeI18n(e, control, 'blocking-control-native-i18n');
     const info = await control.evaluate(() => {
       const api = typeof browser === 'undefined' ? chrome : browser;
       const keys = ['blockedtitle', 'blockedbutton', 'blocking_mode_always', 'blockedclosepending', 'blockedclosefailed', 'redirecttitle', 'redirectpending'];
@@ -80,6 +82,7 @@ export const blockingPageScenarios = [{
     const before = await e.state();
     const blocked = await e.newPage();
     await navigate(blocked, 'http://block-screen.bd-e2e.test/native', url => url.startsWith(info.base + 'blocked.html'), 'real DNR blocking page');
+    await requireNativeI18n(e, blocked, 'blocking-page-native-i18n');
     await poll(() => state(blocked), value => value.live === 'status' && value.reason === info.messages.blocking_mode_always, 'localized reason and close UI');
     assert.equal((await state(blocked)).main, 'blockedHeading');
     assert.equal((await state(blocked)).title, info.messages.blockedtitle);
@@ -135,6 +138,7 @@ export const blockingPageScenarios = [{
     }, { namespace: e.worker ? 'chrome' : 'browser' });
     try {
       await waiting.goto(info.base + 'redirect.html?from=unverified.example&to=https%3A%2F%2Funtrusted.example');
+      await requireNativeI18n(e, waiting, 'redirect-page-native-i18n');
       const loading = await poll(() => waiting.evaluate(() => ({ title: document.title, lang: document.documentElement.lang,
         dir: document.documentElement.dir, main: !!document.querySelector('main'), message: document.getElementById('redirectPending')?.textContent,
         decorative: document.querySelector('.loader')?.getAttribute('aria-hidden') })),
