@@ -285,6 +285,7 @@ export class ExtensionHarness {
     await this.context.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
+      if (this.navigationFixture?.owns(url)) return route.continue();
       if (this.startupFixture?.owns(url)) return route.continue();
       if (url.href === TELEMETRY_URL) {
         if (request.method() === 'OPTIONS') return route.fulfill({ status: 204,
