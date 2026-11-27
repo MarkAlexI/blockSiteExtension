@@ -121,6 +121,7 @@ export const accessibilityScenarios = [{
   }
 }, {
   id: '52',
+  nativeI18n: true,
   title: 'Rule state and chart day controls support native keyboard activation, retained focus and visual RTL arrows',
   async run(e) {
     const rule = { id: 52, blockURL: 'keyboard-toggle.bd-e2e.test', redirectURL: '', category: 'social', isWhitelist: false,

@@ -1008,11 +1008,15 @@ urlSafetyScenarios.push({
     const alias = await add('https://docs.bd-e2e.test/blockdistraction');
     assert.equal(alias.success, false);
     assert.equal(alias.error.code, 'rule_already_exists');
-    for (const target of ['hash.bd-e2e.test/p:item|', 'yout', 'block']) {
+    // Keep the end anchor in filter syntax; Chromium URL serialization can
+    // encode a path pipe as %7C before DNR sees a URL-shaped target.
+    const exact = 'hash.bd-e2e.test^p:item|';
+    for (const target of [exact, 'yout', 'block']) {
       const added = await add(target);
       assert.equal(added.success, true); assert.equal(added.syncPending, false);
     }
     const rules = (await e.state()).dnr;
+    assert.ok(rules.some(rule => rule.condition.urlFilter === `||${exact}`), 'the browser receives a literal end anchor');
     assert.ok(rules.every(rule => rule.condition.excludedRequestDomains.includes('blockdistraction.com.')));
     await e.assertBlocked('http://hash.bd-e2e.test/p:item', 'always');
     await e.assertBlocked('http://m.youtube.bd-e2e.test/watch', 'always');
@@ -1055,9 +1059,10 @@ urlSafetyScenarios.push({
     assert.equal(added.success, true);
     assert.equal(added.syncPending, false);
     const stored = (await e.state()).rules;
+    const blockedUrl = await page.evaluate(() => (globalThis.browser || chrome).runtime.getURL('blocked.html'));
     for (const url of ['http://loop.bd-e2e.test/start', 'http://cycle-a.bd-e2e.test/start', 'http://new-loop.bd-e2e.test/start']) {
       const blocked = await e.assertBlocked(url);
-      assert.equal(await blocked.url(), `${e.baseUrl}/blocked.html`, 'cyclic custom redirects use the safe fallback');
+      assert.equal(await blocked.url(), blockedUrl, 'cyclic custom redirects use the safe fallback');
     }
     const afterCycles = await e.state(['statistics']);
     assert.equal(afterCycles.statistics.totalRedirects, before.statistics.totalRedirects, 'denied cycles do not add redirects');

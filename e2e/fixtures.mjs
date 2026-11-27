@@ -147,10 +147,11 @@ export class ExtensionHarness {
           ['--host-resolver-rules=MAP *.bd-e2e.test 127.0.0.1, MAP blockdistraction.com ~NOTFOUND'] : []),
         ...(process.env.BD_E2E_DISABLE_GPU === '1' ? ['--disable-gpu'] : [])]
     };
-    // macOS acceptance must also finish the first native locale IPC before a
-    // Playwright client starts attaching renderers. Its ordinary persistent
-    // context path closed the install view as soon as the target existed.
-    if (process.platform === 'darwin' || this.testInfo.tags.includes('@native-visibility')) {
+    // Native-locale scenarios and macOS acceptance finish the first native
+    // locale IPC before Playwright attaches renderers. The ordinary persistent
+    // context path can leave an empty native bundle in both pages and worker.
+    if (process.platform === 'darwin' || this.testInfo.tags.includes('@native-visibility') ||
+        this.testInfo.tags.includes('@native-i18n')) {
       // A second CDP session cannot release the visibility capture handle
       // held by Playwright's original session. Use the documented noDefaults
       // connection on this fixture's isolated persistent profile.
@@ -246,7 +247,7 @@ export class ExtensionHarness {
     const { worker, identity } = await extensionWorker(this.context, this.manifest);
     this.worker = worker;
     this.id = identity.id;
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' || this.testInfo.tags.includes('@native-i18n')) {
       await requireNativeI18n(this, worker, 'native-i18n-startup');
     }
     if (this.startupInstallation) expect(identity.id, 'same permanently registered unpacked extension').toBe(this.startupInstallation.id);
