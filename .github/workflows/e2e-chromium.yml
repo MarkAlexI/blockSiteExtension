@@ -33,7 +33,9 @@ jobs:
         working-directory: e2e
         run: npm ci
       - name: Install Linux dependencies
-        timeout-minutes: 5
+        # Run 45975972251 was still downloading packages at the five-minute
+        # cutoff. Bound the download step separately from browser scenarios.
+        timeout-minutes: 8
         working-directory: e2e
         run: |
           # The runner's first APT mirror stalled before tests in run 40307908607.
@@ -45,6 +47,7 @@ jobs:
           Acquire::Retries "2";
           Acquire::http::Timeout "20";
           Acquire::https::Timeout "20";
+          Acquire::Languages "none";
           APT::Update::Error-Mode "any";
           APT
           npx playwright install-deps chromium
