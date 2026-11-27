@@ -52,6 +52,8 @@ export const TELEMETRY_COUNTERS = new Set([
   'focus_started',
   'focus_stopped',
   'focus_completed',
+  'dnr_sync_failure_observed',
+  'dnr_sync_recovered',
   'diagnostic_report_generated',
   'feedback_prompt_shown',
   'feedback_review_clicked',
