@@ -24,13 +24,15 @@ test('native visibility launch and restart use the same explicit isolated profil
 async function devtools(t, initial, { stallListReads = 0, listStatus = 200, listBody } = {}) {
   const targets = new Map(initial.map(target => [target.id, target]));
   const requests = [];
-  let secondRead;
+  let firstRead, secondRead;
+  const requested = new Promise(resolve => { firstRead = resolve; });
   const polled = new Promise(resolve => { secondRead = resolve; });
   let reads = 0;
   const server = createServer((request, response) => {
     requests.push({ method: request.method, url: request.url });
     response.setHeader('content-type', 'application/json');
     if (request.url === '/json/list') {
+      if (reads === 0) firstRead();
       if (++reads === 2) secondRead();
       if (reads <= stallListReads) return; // Browser is listening but not yet serving target discovery.
       response.statusCode = listStatus;
@@ -53,7 +55,7 @@ async function devtools(t, initial, { stallListReads = 0, listStatus = 200, list
     server.close(); server.closeAllConnections();
     await closed;
   });
-  return { endpoint: `http://127.0.0.1:${server.address().port}`, targets, requests, polled,
+  return { endpoint: `http://127.0.0.1:${server.address().port}`, targets, requests, requested, polled,
     async discoverTargets() {
       requests.push({ method: 'GET', url: '/json/list' });
       return [...targets.values()];
@@ -105,9 +107,17 @@ test('startup discovery does not mask HTTP or malformed-protocol failures as tem
   }
 });
 
-test('strict target observers outside startup retain one request without continuation', async t => {
+test('strict target observers outside startup retain one request without continuation', { timeout: 5000 }, async t => {
   const api = await devtools(t, [blank, worker, options], { stallListReads: 1 });
-  await assert.rejects(targetsAt(api.endpoint, { timeout: 30 }), { name: 'TimeoutError' });
+  const deadline = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', timeout => {
+    assert.equal(timeout, 30, 'the configured strict deadline is unchanged');
+    return deadline.signal;
+  });
+  const rejected = assert.rejects(targetsAt(api.endpoint, { timeout: 30 }), { name: 'TimeoutError' });
+  await api.requested;
+  deadline.abort(new DOMException('Controlled observer deadline', 'TimeoutError'));
+  await rejected;
   assert.deepEqual(api.requests, [{ method: 'GET', url: '/json/list' }]);
   assert.deepEqual([...api.targets.values()], [blank, worker, options]);
 });
