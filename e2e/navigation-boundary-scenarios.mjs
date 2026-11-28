@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { startNavigationCacheFixture } from './navigation-cache-fixture.mjs';
 import { inBackground } from './scheduled-expiry-probes.mjs';
+import { requireExhaustedBoundaryBudget, requireHistoryBoundaryEvidence } from './navigation-boundary-evidence.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(read, accepts, label) {
@@ -9,8 +10,8 @@ async function until(read, accepts, label) {
   do { value = await read(); if (accepts(value)) return value; await delay(100); } while (Date.now() < deadline);
   assert.fail(`${label}: ${JSON.stringify(value)}`);
 }
-const rule = (id, blockURL, redirectURL = '', minutes = null) => ({ id, blockURL, redirectURL,
-  category: 'social', isWhitelist: false, assignments: [{ listId: 'general', disabledByUser: false,
+const rule = (id, blockURL, redirectURL = '', minutes = null, listId = 'general') => ({ id, blockURL, redirectURL,
+  category: 'social', isWhitelist: false, assignments: [{ listId, disabledByUser: false,
     blockingMode: minutes === null ? 'always' : 'daily_limit', schedule: null,
     dailyLimit: minutes === null ? null : { minutes } }] });
 const front = page => page.front ? page.front() : page.bringToFront();
@@ -31,13 +32,30 @@ async function configure(e, rules, usage) {
   const control = await e.openOptions(); await e.reconcile(control);
   return { control, blocked: await control.evaluate(() => (globalThis.browser || chrome).runtime.getURL('blocked.html')) };
 }
+async function activate(e, control, listId) {
+  const state = await e.state();
+  const reply = await control.evaluate(async payload => (globalThis.browser || chrome).runtime.sendMessage({
+    type: 'rules:activateList', payload
+  }), { listId, expectedGeneration: state.rulesGeneration ?? null,
+    expectedListRevision: state.ruleListRevisions?.[listId] ?? null });
+  assert.equal(reply.success, true, JSON.stringify(reply));
+  assert.equal((await e.state()).activeRuleListId, listId);
+}
 
 export const navigationBoundaryScenarios = [{
   id: '109', title: 'Navigation boundary: real site service worker and CacheStorage cannot bypass active website rules',
   async run(e) {
     await fixture(e, async server => {
       const { origin } = server;
-      await configure(e, []);
+      // Seed once, before the site worker is active. Subsequent transitions use
+      // production intents instead of replacing rules/usage under the tracker.
+      const budget = { listId: 'list-2', ruleId: 1093, key: '1093:list-2', seconds: 60 };
+      const { control, blocked } = await configure(e, [
+        rule(1091, `${origin}/cache/sw/cached`, '', null, 'list-1'),
+        rule(1092, `${origin}/cache/sw/generated`, '', null, 'list-1'),
+        rule(1093, `${origin}/cache/sw/cached`, '', 1, budget.listId)
+      ], { [budget.key]: budget.seconds });
+      assert.equal((await e.state()).dailyRuleUsage.usageSeconds[budget.key], budget.seconds);
       const page = await e.newPage(`${origin}/cache/sw/prime`); await front(page);
       await page.evaluate(async () => {
         await navigator.serviceWorker.register('/cache/sw/worker.js');
@@ -53,7 +71,7 @@ export const navigationBoundaryScenarios = [{
           'positive control: no server document request served the worker response');
       }
       await page.goto(`${origin}/cache/sw/prime`);
-      const { blocked } = await configure(e, [rule(1091, `${origin}/cache/sw/cached`), rule(1092, `${origin}/cache/sw/generated`)]);
+      await activate(e, control, 'list-1');
       for (const path of ['cached', 'generated']) {
         await page.goto(`${origin}/cache/sw/prime`); await front(page);
         assert.equal(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL), `${origin}/cache/sw/worker.js`);
@@ -62,10 +80,14 @@ export const navigationBoundaryScenarios = [{
         await until(() => page.url(), url => url.startsWith(blocked), `active rule protects the worker ${path} response`);
       }
       await page.goto(`${origin}/cache/sw/prime`);
-      await configure(e, [rule(1093, `${origin}/cache/sw/cached`, '', 1)], { '1093:general': 60 });
+      await activate(e, control, budget.listId);
+      const prepared = await e.state();
+      await attach(e, 'exhausted-worker-budget-before-navigation', { budget, state: prepared });
+      requireExhaustedBoundaryBudget(prepared, budget);
       try { await page.goto(`${origin}/cache/sw/cached`); }
       catch (error) { if (!(await page.url()).startsWith(blocked)) throw error; }
       await until(() => page.url(), url => url.startsWith(blocked), 'an exhausted Daily Limit also protects a worker response');
+      requireExhaustedBoundaryBudget(await e.state(), budget);
       await attach(e, 'site-worker-control', { origin, sources: ['cache-storage', 'service-worker-response'],
         protected: ['always/cached', 'always/generated', 'daily-limit/cached'], finalUrl: await page.url() });
     });
@@ -73,7 +95,8 @@ export const navigationBoundaryScenarios = [{
 }, {
   id: '110', title: 'Navigation boundary: confirmed BFCache restore rechecks a newly active blocking rule',
   async run(e) {
-    await fixture(e, async ({ origin }) => {
+    await fixture(e, async server => {
+      const { origin } = server;
       const key = '1102:general';
       const { control } = await configure(e, [rule(1102, `${origin}/cache/history/`, '', 10)], { [key]: 40 });
       const page = await e.newPage(`${origin}/cache/history/a`); await front(page);
@@ -90,6 +113,7 @@ export const navigationBoundaryScenarios = [{
       }), value => value.url === `${origin}/cache/history/a` && value.last?.path === '/cache/history/a', 'Back reaches the original history entry');
       assert.equal(positive.last.persisted, true, 'positive control: this is a genuine BFCache restore');
       assert.deepEqual(positive.document, original, 'the restored document was not reloaded');
+      const initialDocumentRequests = server.requests.filter(request => request.path === '/cache/history/a').length;
       await until(usage, state => milliseconds(state) >= milliseconds(first) + 1000, 'positive control: real foreground time was charged');
       await page.goto(`${origin}/cache/history/b`);
       const before = await usage(), snapshot = await e.state();
@@ -101,16 +125,19 @@ export const navigationBoundaryScenarios = [{
       assert.equal(added.success, true); await e.reconcile(control);
       const blocked = await control.evaluate(() => (globalThis.browser || chrome).runtime.getURL('blocked.html'));
       await front(page); await page.evaluate(() => history.back());
-      await until(() => page.url(), url => url.startsWith(blocked), 'the rule applies on a cached history restore');
+      const finalUrl = await until(() => page.url(), url => url.startsWith(blocked), 'the rule applies on a cached history restore');
       const after = await usage();
       assert.ok(milliseconds(after) >= milliseconds(before), 'BFCache enforcement never resets the spent daily budget');
       assert.ok(milliseconds(after) - milliseconds(before) <= after.lastSample.timestamp - before.lastSample.timestamp,
         'a restored document cannot charge more than the elapsed timeline');
       await page.goto(`${origin}/cache/history/b`);
       const events = await page.evaluate(() => JSON.parse(sessionStorage.getItem('bd-history-events') || '[]'));
-      const restores = events.filter(event => event.path === '/cache/history/a' && event.persisted && event.token === original.token);
-      assert.equal(restores.length, 2, 'both the unprotected and protected visit restored the same cached document');
-      await attach(e, 'bfcache-restores', { original, events, first, before, after });
+      const evidence = { original, positive, events, first, before, after, url: `${origin}/cache/history/a`,
+        blockedUrl: blocked, finalUrl, initialDocumentRequests,
+        finalDocumentRequests: server.requests.filter(request => request.path === '/cache/history/a').length };
+      await attach(e, 'bfcache-restores', evidence);
+      const outcome = requireHistoryBoundaryEvidence(evidence);
+      await attach(e, 'bfcache-blocking-outcome', outcome);
     });
   }
 }, {
