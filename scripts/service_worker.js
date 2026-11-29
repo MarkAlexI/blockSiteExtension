@@ -1641,10 +1641,14 @@ function handleProStatusUpdate(isPro, subscriptionData = {}, expectedVerificatio
 }
 
 const navigationEventTokens = new Map();
+const redirectNavigationTokens = new Map();
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   const observedAt = new Date();
   const eventToken = {};
   if (changeInfo.url) navigationEventTokens.set(tabId, eventToken);
+  // Capture a new navigation before async work. The committed URL can still
+  // name the old redirect page, and Firefox exposes no pendingUrl.
+  if (changeInfo.status === 'loading') redirectNavigationTokens.set(tabId, {});
   return runAsyncHandler(ASYNC_HANDLER_OPERATIONS.TAB_UPDATED, async () => {
     // Queue the captured boundary before any asynchronous navigation checks.
     // A later load-complete event must not replace its owner while Whitelist
@@ -1679,6 +1683,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved?.addListener(tabId => {
   navigationEventTokens.delete(tabId);
+  redirectNavigationTokens.delete(tabId);
   void redirectNavigationGuard.removed(tabId).catch(error => logger.info('Redirect tab cleanup failed:', error));
 });
 
@@ -2339,8 +2344,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   
   if (message.type === 'record_redirect') {
     const generation = blockingDecisionGeneration;
-    const isCurrent = () => generation === blockingDecisionGeneration;
-    const reply = response => { try { return sendResponse(response) !== false; } catch { return false; } };
+    const tabId = sender.tab?.id, navigationToken = redirectNavigationTokens.get(tabId);
+    const sameNavigation = () => navigationToken === redirectNavigationTokens.get(tabId);
+    const isCurrent = () => generation === blockingDecisionGeneration && sameNavigation();
+    const reply = response => {
+      try { return sendResponse(sameNavigation() ? response : { success: false, obsolete: true }) !== false; }
+      catch { return false; }
+    };
     void (async () => {
       try {
         const verified = await authorizeRedirect({ sender, runtimeApi: chrome.runtime,
