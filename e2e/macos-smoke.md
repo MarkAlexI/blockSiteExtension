@@ -43,6 +43,15 @@ the smoke group does not change the Linux partition.
 
 ## Limits and evidence
 
+Native process discovery accepts the owned Chromium process's
+`DevTools listening on ws://127.0.0.1:<port>/devtools/browser/<id>` stderr line
+as well as HTTP `/json/version`. Both must identify the configured loopback
+port and a browser target within the existing 15-second startup budget.
+The accepted source and timestamp are recorded in native-process diagnostics.
+This only discovers the endpoint: the existing target/install/localization
+readiness and CDP connection checks still run before any scenario body.
+Neither discovery path retries a scenario or changes the 24/24 acceptance gate.
+
 The ordinary restart scenarios use the harness's existing CLI-loaded extension
 profile. They exercise storage recovery, but do not establish native permanent
 unpacked installation or session restoration on macOS. Popup coverage uses the

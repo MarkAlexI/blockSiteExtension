@@ -1,3 +1,4 @@
+import { createNativeDebuggerObserver, waitForNativeDebugger } from './native-debugger-endpoint.mjs';
 import { spawn } from 'node:child_process';
 import { NATIVE_ACTIVITY_ARGS, createNativeActivityLog } from './native-activity.mjs';
 
@@ -145,17 +146,21 @@ export function nativeChromiumArgs({ profile, port, headless, args = [], activit
 // Launch outside Playwright so its default CDP client cannot emulate page focus.
 // Keep the fixture's explicit user-data-dir across restart.
 export async function launchNativeChromium(config) {
+  const startupBudgetMs = 15000;
   const startedAt = Date.now();
   const activity = config.activityLog ? createNativeActivityLog() : null;
+  const endpoint = `http://127.0.0.1:${config.port}`;
+  const debuggerObserver = createNativeDebuggerObserver({ endpoint, deadline: startedAt + startupBudgetMs });
   const child = spawn(config.executablePath, nativeChromiumArgs(config), {
     stdio: ['ignore', 'ignore', 'pipe'], env: config.env
   });
   let failure = null, stderr = '';
   child.on('error', error => { failure = error; });
-  child.stderr.on('data', chunk => { activity?.push(chunk); stderr = (stderr + chunk).slice(-16000); });
-  child.stderr.once('end', () => activity?.finish());
+  child.stderr.on('data', chunk => {
+    activity?.push(chunk); debuggerObserver.push(chunk); stderr = (stderr + chunk).slice(-16000);
+  });
+  child.stderr.once('end', () => { activity?.finish(); debuggerObserver.finish(); });
   const exited = new Promise(resolve => child.once('close', resolve));
-  const endpoint = `http://127.0.0.1:${config.port}`;
   const discovery = { attempts: 0, last: null };
   const owner = { endpoint, activity, async waitForExit(timeout = 5000) {
     let timer;
@@ -170,7 +175,7 @@ export async function launchNativeChromium(config) {
     try { targets = await targetsAt(endpoint); }
     catch (error) { targets = { error: String(error) }; }
     return { pid: child.pid, exitCode: child.exitCode, signalCode: child.signalCode,
-      stderr, webSocketDebuggerUrl: owner.webSocketDebuggerUrl, targets };
+      stderr, webSocketDebuggerUrl: owner.webSocketDebuggerUrl, debuggerReadiness: owner.debuggerReadiness, targets };
   }, async close() {
     if (child.exitCode !== null || child.signalCode !== null || failure) { await exited; return; }
     child.kill('SIGTERM');
@@ -180,31 +185,19 @@ export async function launchNativeChromium(config) {
     await exited;
   } };
   try {
-    const until = Date.now() + 15000;
-    while (Date.now() < until) {
-      if (failure) throw failure;
-      if (child.exitCode !== null || child.signalCode !== null) throw new Error(`Native Chromium exited before CDP: ${stderr}`);
-      try {
-        discovery.attempts++;
-        const response = await fetch(`${endpoint}/json/version`, { signal: AbortSignal.timeout(1000) });
-        const version = await response.json();
-        discovery.last = { status: response.status, hasDebuggerUrl: Boolean(version.webSocketDebuggerUrl) };
-        if (response.ok && version.webSocketDebuggerUrl) {
-          owner.webSocketDebuggerUrl = version.webSocketDebuggerUrl;
-          return owner;
-        }
-      } catch (error) {
-        discovery.last = { error: String(error), code: error.cause?.code ?? error.code ?? null };
-      }
-      await pause(100);
-    }
-    throw new Error(`Native Chromium CDP startup timed out: ${stderr}`);
+    const ready = await waitForNativeDebugger({ endpoint, startedAt, timeout: startupBudgetMs, observer: debuggerObserver, discovery,
+      getFailure: () => failure, getExit: () => ({ exitCode: child.exitCode, signalCode: child.signalCode }),
+      getStderr: () => stderr });
+    owner.webSocketDebuggerUrl = ready.url;
+    owner.debuggerReadiness = { ...ready, elapsedMs: ready.at - startedAt };
+    return owner;
   } catch (error) {
     // Capture the owned process before cleanup, including silent startup
     // failures. A later fixture has no owner when this function never returned.
     error.nativeStartup = { pid: child.pid, executablePath: config.executablePath,
       endpoint, startedAt, elapsedMs: Date.now() - startedAt, exitCode: child.exitCode,
-      signalCode: child.signalCode, stderr, discovery };
+      signalCode: child.signalCode, stderr, discovery,
+      debuggerEndpoint: { observed: debuggerObserver.current, rejected: debuggerObserver.rejected }, startupBudgetMs };
     await owner.close(); throw error;
   }
 }
