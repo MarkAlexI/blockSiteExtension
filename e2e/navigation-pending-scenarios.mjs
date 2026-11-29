@@ -3,8 +3,9 @@ import { startNavigationPendingFixture } from './navigation-pending-fixture.mjs'
 import { navigationRestartBackend } from './native-navigation-restart.mjs';
 import { inBackground } from './scheduled-expiry-probes.mjs';
 import { installNavigationRestartObserver, readNavigationRestartObserver, removeNavigationRestartObserver } from './navigation-restart-observer.mjs';
-import { installPendingAuthorizationProbe, readPendingAuthorizationProbe, removePendingAuthorizationProbe,
-  installPendingPageProbe, readPendingPageProbe } from './navigation-pending-probes.mjs';
+import { installPendingAuthorizationProbe, readPendingAuthorizationProbe,
+  removePendingAuthorizationProbe } from './navigation-pending-probes.mjs';
+import { createPendingPageProbe, finishPendingScenario } from './navigation-pending-support.mjs';
 import { requireNavigationPendingEvidence } from './navigation-pending-evidence.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -22,7 +23,7 @@ async function run(e, mode) {
   const evidence = { engine: e.worker ? 'chromium' : 'firefox', mode, requests: server.requests, snapshots: {},
     target: `${server.origin}/pending/target?q=one%20two#target-fragment`,
     newer: `${server.origin}/pending/newer?q=one%20two#newer-fragment` };
-  let observer, backend, terminated = false;
+  let observer, backend, pageProbe, failure, terminated = false;
   const snapshot = async name => (evidence.snapshots[name] = await observer.evaluate(readNavigationRestartObserver));
   const worker = () => inBackground(e, readPendingAuthorizationProbe);
   try {
@@ -61,37 +62,39 @@ async function run(e, mode) {
     const page = await e.newPage(`${server.origin}/pending/source`);
     const gate = await until(worker, p => p.captured, 'native old-document authorization read is held');
     evidence.tabId = gate.native.id;
-    await page.evaluate(installPendingPageProbe, { namespace, message: gate.requests[0].message,
+    pageProbe = await createPendingPageProbe(observer, page, { namespace, message: gate.requests[0].message,
       holdFinalRead: mode === 'page-read' });
+    const readPage = () => pageProbe.read();
+    await until(readPage, p => p?.href === gate.native.url, 'page relay is live before navigation');
     await until(worker, p => p.requests.length === 2, 'two real same-document message requests are pending');
     if (mode === 'page-read') {
       await inBackground(e, view => view.__bdPendingAuthorization.release());
-      await until(() => page.evaluate(readPendingPageProbe), p => p.entered && p.reply?.success === true,
+      await until(readPage, p => p.entered && p.reply?.success === true,
         'authorization succeeded and the final native tab read is held');
     }
     await observer.evaluate(({ id, url }) => (globalThis.browser || chrome).tabs.update(id, { url }),
       { id: evidence.tabId, url: evidence.newer });
     await until(() => server.pending, n => n === 1, 'newer navigation awaits real response headers');
-    evidence.pendingDocument = await until(() => page.evaluate(readPendingPageProbe), p => p.beforeUnload >= 1,
+    evidence.pendingDocument = await until(readPage, p => p.beforeUnload >= 1,
       'native beforeunload precedes the held response and pagehide');
     await snapshot('pending');
     evidence.loading = await until(worker, p => p.loading.some(event => event.tabId === evidence.tabId), 'native same-tab loading boundary');
     if (mode === 'closed-channel') {
-      assert.equal((await page.evaluate(readPendingPageProbe)).reply, undefined, 'native response is still pending at stop');
+      assert.equal((await readPage()).reply, undefined, 'native response is still pending at stop');
       evidence.stopped = await backend.stop(); terminated = true;
-      await until(() => page.evaluate(readPendingPageProbe), p => typeof p.error === 'string' && p.error.length > 0,
+      await until(readPage, p => typeof p.error === 'string' && p.error.length > 0,
         'native worker termination rejects the actual pending channel');
     } else if (mode === 'page-read') {
-      await page.evaluate(() => globalThis.__bdPendingPage.release());
-      await until(() => page.evaluate(readPendingPageProbe), p => p.returned, 'real final native tab read returns');
+      await pageProbe.release();
+      await until(readPage, p => p.returned, 'real final native tab read returns');
     } else {
       await inBackground(e, view => view.__bdPendingAuthorization.release());
-      await until(() => page.evaluate(readPendingPageProbe), p => p.reply !== undefined, 'the obsolete authorization is delivered');
+      await until(readPage, p => p.reply !== undefined, 'the obsolete authorization is delivered');
     }
     // Let the actual redirect continuation and any native navigation effects run
     // while the replacement HTTP response still cannot commit.
     await delay(100);
-    evidence.settledDocument = await page.evaluate(readPendingPageProbe);
+    evidence.settledDocument = await readPage();
     await snapshot('settled'); evidence.pendingAtDecision = server.pending;
     assert.equal(evidence.settledDocument.href, evidence.pendingDocument.href, 'old redirect/fallback did not replace the pending visit');
     assert.equal(server.pending, 1, 'the pending request was not cancelled');
@@ -102,18 +105,21 @@ async function run(e, mode) {
     evidence.finalUrl = await page.url();
     await snapshot('final');
     requireNavigationPendingEvidence(evidence);
-  } finally {
-    try {
-      if (!terminated) await inBackground(e, removePendingAuthorizationProbe, { namespace });
-      if (observer) { evidence.lastObservation = await observer.evaluate(readNavigationRestartObserver);
-        await observer.evaluate(removeNavigationRestartObserver); }
-    } finally {
-      try { await backend?.finish(); await backend?.close();
-        if (e.testInfo) await e.testInfo.attach('navigation-pending', { contentType: 'application/json', body: JSON.stringify(evidence) });
-        else e.result.navigationPending = evidence;
-      } finally { e.navigationFixture = null; await server.close(); }
-    }
-  }
+  } catch (error) { failure = error; }
+  await finishPendingScenario({ failure, evidence, steps: [
+    ['page relay', () => pageProbe?.close()],
+    ['authorization probe', () => terminated ? undefined : inBackground(e, removePendingAuthorizationProbe, { namespace })],
+    ['observer', async () => { if (observer) {
+      evidence.lastObservation = await observer.evaluate(readNavigationRestartObserver);
+      await observer.evaluate(removeNavigationRestartObserver);
+    } }],
+    ['background handle', () => backend?.finish()],
+    ['CDP session', () => backend?.close()],
+    ['HTTP fixture', async () => { e.navigationFixture = null; await server.close(); }]
+  ], attach: async value => {
+    if (e.testInfo) await e.testInfo.attach('navigation-pending', { contentType: 'application/json', body: JSON.stringify(value) });
+    else e.result.navigationPending = value;
+  } });
 }
 
 export const navigationPendingScenarios = [
