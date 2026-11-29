@@ -73,7 +73,7 @@ export const navigationRestartScenarios = [{
       }
       await snapshot('beforeStop');
       evidence.heldRequestsAtStop = server.pending;
-      evidence.before = await backend.read();
+      evidence.before = await backend.read({ inspectRealm: true });
       assert.equal(evidence.before.state, 'running');
       evidence.stopped = await backend.stop();
       await snapshot('stopped');
@@ -85,7 +85,7 @@ export const navigationRestartScenarios = [{
       await until(read, state => state.tabs.find(tab => tab.id === evidence.tabIds[0])?.url === evidence.blockedUrl &&
         !state.chains[evidence.tabIds[0]], 'first cold chain stops and completes');
       await snapshot('firstBlocked');
-      evidence.after = await backend.read();
+      evidence.after = await backend.read({ inspectRealm: true });
       assert.equal(evidence.after.state, 'running');
       assert.notEqual(evidence.after.contextId, evidence.before.contextId, 'a new native background realm handled navigation');
       assert.equal(evidence.after.processId, evidence.before.processId, 'same browser process');

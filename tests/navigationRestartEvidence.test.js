@@ -47,7 +47,9 @@ function evidence() {
 }
 
 test('restart evidence accepts isolated native chains with exact budgets and one block per tab', () => {
-  requireNavigationRestartEvidence(evidence());
+  const e = evidence();
+  e.before.targetId = e.after.targetId = 'reused-devtools-target';
+  requireNavigationRestartEvidence(e);
 });
 
 test('restart evidence rejects a warm worker or an unchanged background identity', () => {
