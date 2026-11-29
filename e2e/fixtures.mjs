@@ -1,3 +1,4 @@
+import { createStartupGateRuntime } from './startup-gate-runtime.mjs';
 import { chromium } from 'playwright';
 import { test as base, expect } from 'playwright/test';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -789,12 +790,19 @@ export const test = base.extend({
     const fixture = await startNoVarySearchFixture();
     try { await use(fixture); } finally { await fixture.close(); }
   },
-  extension: async ({ initialTimezone, nativePrefetchServer }, use, testInfo) => {
-    const manifest = JSON.parse(await readFile(path.join(extensionPath, 'manifest.json'), 'utf8'));
+  startupGateRuntime: async ({}, use, testInfo) => {
+    if (!testInfo.tags.includes('@native-startup-gate')) return use(null);
+    const runtime = await createStartupGateRuntime(extensionPath);
+    try { await use(runtime); } finally { await runtime.close(); }
+  },
+  extension: async ({ initialTimezone, nativePrefetchServer, startupGateRuntime }, use, testInfo) => {
+    const source = startupGateRuntime?.directory || extensionPath;
+    const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
     expect(manifest.version, 'The test target version must match BD_EXPECTED_VERSION').toBe(expectedVersion);
     expect(manifest.background.service_worker).toBe('scripts/service_worker.js');
     const profile = await mkdtemp(path.join(tmpdir(), 'bd-e2e-'));
-    const harness = new ExtensionHarness(profile, testInfo, manifest);
+    const harness = new ExtensionHarness(profile, testInfo, manifest, source);
+    harness.startupGateRuntime = startupGateRuntime;
     harness.prefetchFixture = nativePrefetchServer;
     try {
       try { await harness.launch({ timezone: initialTimezone }); }

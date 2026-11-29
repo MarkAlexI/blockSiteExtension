@@ -5,6 +5,7 @@ export const testFiles = Object.freeze([
   'rule-pack-telemetry.spec.mjs',
   'url-safety.spec.mjs',
   'navigation-chain.spec.mjs',
+  'startup-gate.spec.mjs',
   'navigation-boundary.spec.mjs',
   'web-accessible-resources.spec.mjs',
   'password-dialog.spec.mjs',
