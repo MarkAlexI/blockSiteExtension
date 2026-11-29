@@ -3,7 +3,7 @@ import { startNavigationRestartFixture } from './navigation-restart-fixture.mjs'
 import { installNavigationRestartObserver, readNavigationRestartObserver,
   removeNavigationRestartObserver } from './navigation-restart-observer.mjs';
 import { navigationRestartBackend } from './native-navigation-restart.mjs';
-import { requireNavigationRestartEvidence } from './navigation-restart-evidence.mjs';
+import { requireNavigationRestartEvidence, requireNavigationRestartRule } from './navigation-restart-evidence.mjs';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(read, accepts, label) {
@@ -30,14 +30,17 @@ export const navigationRestartScenarios = [{
     const read = () => observer.evaluate(readNavigationRestartObserver);
     const snapshot = async name => (evidence.snapshots[name] = await read());
     try {
-      // Retain the supported partial-domain/wildcard matching contract. Both
-      // unrelated budgets carry nonzero millisecond remainders.
+      // R08 needs a portable, installed rule for this owned server. The numeric
+      // wildcard seed compiled to a literal %2A in the Chromium CI fixture.
+      // Both unrelated budgets carry nonzero millisecond remainders.
       await e.seed({ pro: true, rules: [
-        rule(1121, '127*/restart/protected/', `${server.origin}/restart/shared`, [assignment('general')]),
+        rule(1121, `${server.origin}/restart/protected/`, `${server.origin}/restart/shared`, [assignment('general')]),
         rule(1122, 'unrelated-budget', '', [assignment('general', true), assignment('list-1', true)])
       ], rawUsage: { version: 2, usageSeconds: { '1122:general': 123, '1122:list-1': 43 },
         usageRemaindersMs: { '1122:general': 417, '1122:list-1': 991 }, lastSample: null } });
       const control = await e.openOptions(); await e.reconcile(control);
+      evidence.installedRule = requireNavigationRestartRule(await control.evaluate(() =>
+        (globalThis.browser || chrome).declarativeNetRequest.getDynamicRules()), server.origin);
       const base = await control.evaluate(() => (globalThis.browser || chrome).runtime.getURL(''));
       evidence.blockedUrl = `${base}blocked.html`;
       observer = await e.newPage(`${base}manifest.json`);

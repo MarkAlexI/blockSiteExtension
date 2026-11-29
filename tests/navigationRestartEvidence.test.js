@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requireNavigationRestartEvidence } from '../e2e/navigation-restart-evidence.mjs';
+import { requireNavigationRestartEvidence, requireNavigationRestartRule } from '../e2e/navigation-restart-evidence.mjs';
+
+const origin = 'http://127.0.0.1:37541';
+const nativeRules = () => [{ id:1121, condition:{urlFilter:'||127.0.0.1:37541/restart/protected',resourceTypes:['main_frame']},
+  action:{type:'redirect',redirect:{url:`chrome-extension://owned/redirect.html?to=${encodeURIComponent(origin+'/restart/shared')}`}} }];
+
+test('restart setup proves the native rule protects the actual owned source and shared target', () => {
+  const rules = nativeRules(); assert.equal(requireNavigationRestartRule(rules, origin), rules[0]);
+});
+
+test('restart setup rejects the percent-encoded numeric wildcard observed in Chromium CI', () => {
+  const rules = nativeRules(); rules[0].condition.urlFilter = '||127%2A/restart/protected';
+  assert.throws(() => requireNavigationRestartRule(rules, origin), /native R08 rule matches/);
+});
+
+test('restart setup rejects missing rules, wrong ports, frame types and target destinations', () => {
+  assert.throws(() => requireNavigationRestartRule([], origin), /one installed/);
+  for (const change of [r=>{r.condition.urlFilter='||127.0.0.1:37542/restart/protected';},
+    r=>{r.condition.resourceTypes=['sub_frame'];},r=>{r.action.type='block';},
+    r=>{r.action.redirect.url='chrome-extension://owned/redirect.html?to=https%3A%2F%2Fother.example%2F';}]) {
+    const rules = nativeRules(); change(rules[0]); assert.throws(() => requireNavigationRestartRule(rules, origin));
+  }
+});
 
 function evidence() {
   const blockedUrl = 'moz-extension://owned/blocked.html';

@@ -1,5 +1,22 @@
 import assert from 'node:assert/strict';
 
+// Check the browser's installed rule, not just the seed or a Node-side URL
+// parser. A missing/miscompiled fixture rule cannot establish restart coverage.
+export function requireNavigationRestartRule(rules, origin) {
+  const fixture = new URL(origin);
+  const matches = rules.filter(rule => rule.id === 1121);
+  assert.equal(matches.length, 1, 'one installed R08 redirect rule');
+  const rule = matches[0];
+  assert.equal(rule.condition?.urlFilter, `||${fixture.host}/restart/protected`,
+    'native R08 rule matches the owned protected URL');
+  assert.deepEqual(rule.condition.resourceTypes, ['main_frame'], 'native R08 rule protects the main document');
+  assert.equal(rule.action?.type, 'redirect', 'native R08 rule redirects through authorization');
+  const redirect = new URL(rule.action.redirect.url);
+  assert.equal(redirect.pathname, '/redirect.html');
+  assert.equal(redirect.searchParams.get('to'), `${fixture.origin}/restart/shared`, 'native R08 rule retains the shared target');
+  return rule;
+}
+
 export function requireNavigationRestartEvidence(e) {
   const { initial, beforeStop, stopped, firstBlocked, final } = e.snapshots;
   const [first, second] = e.tabIds;
