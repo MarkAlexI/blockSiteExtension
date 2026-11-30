@@ -4,7 +4,7 @@
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **119 = 103 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **120 = 104 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
@@ -48,6 +48,23 @@ TLS version for every request. Firefox trusts a disposable fixture CA only in it
 owned profile; Chromium permits only the ephemeral leaf's SPKI at launch. No global
 certificate bypass, new production permission, deadline or retry is added.
 The TLS fixture and its Node tests require OpenSSL; `BD_OPENSSL` selects the executable.
+
+The R10 native HTTP-cache scenario (`warm-redirect-cache.spec.mjs`) covers 301
+and 302 with Basic blocking and exhausted Daily Limits. Each case first proves
+that a native link navigation reuses the actual cached redirect and HTML body:
+server counts stay at one each, the body token is retained, and passive CDP
+reports cache reuse. A new document and `pageshow.persisted === false` exclude
+BFCache; Service Worker and prefetch responses are rejected. Activating the saved
+profile must then block the cached source before its landing script executes,
+with exactly one block and unchanged Daily Limit seconds and millisecond remainders.
+Encoded URL fragments are checked on both allowed visits.
+
+This scenario uses no Playwright request routes, which would disable HTTP cache.
+Launch DNS rules map only its owned test hostname to a disposable loopback TLS
+server and deny other DNS names. Trust is scoped to the ephemeral leaf's SPKI;
+the existing route-based fixture and native prefetch fixture keep their coverage.
+The extension version remains 5.7.6 because only tests change. Node fixture/oracle
+checks do not establish native Chromium acceptance; this candidate needs fresh CI.
 
 ## macOS smoke CI
 

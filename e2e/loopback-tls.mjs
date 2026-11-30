@@ -10,7 +10,11 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Private keys exist only in this owned temporary directory and server memory.
 // The CA is never installed in the operating system or a personal profile.
-export async function createLoopbackTls() {
+export async function createLoopbackTls({ dnsNames = [] } = {}) {
+  if (!Array.isArray(dnsNames) || dnsNames.some(name =>
+    typeof name !== 'string' || !/^[a-z0-9.-]+\.bd-e2e\.test$/.test(name))) {
+    throw new TypeError('Only owned bd-e2e.test DNS names are supported');
+  }
   const root = await mkdtemp(path.join(tmpdir(), 'bd-r09-tls-'));
   const file = name => path.join(root, name);
   const openssl = args => execute(process.env.BD_OPENSSL || 'openssl', args,
@@ -25,7 +29,7 @@ export async function createLoopbackTls() {
       '-keyout', file('server.key'), '-out', file('server.csr'), '-subj', '/CN=127.0.0.1']);
     await writeFile(file('server.ext'), [
       'basicConstraints=critical,CA:FALSE', 'keyUsage=critical,digitalSignature,keyEncipherment',
-      'extendedKeyUsage=serverAuth', 'subjectAltName=IP:127.0.0.1'
+      'extendedKeyUsage=serverAuth', `subjectAltName=IP:127.0.0.1${dnsNames.map(name => `,DNS:${name}`).join('')}`
     ].join('\n'));
     await openssl(['x509', '-req', '-sha256', '-in', file('server.csr'),
       '-CA', file('ca.pem'), '-CAkey', file('ca.key'), '-CAcreateserial',

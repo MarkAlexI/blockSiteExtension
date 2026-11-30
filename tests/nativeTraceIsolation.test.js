@@ -10,7 +10,7 @@ async function configure(state) {
   return vm.runInNewContext(`(async function() {${body[1]}\n})`).call(state);
 }
 
-for (const tags of [[], ['@native-visibility'], ['@native-visibility', '@native-no-activation']]) {
+for (const tags of [[], ['@native-visibility'], ['@native-visibility', '@native-no-activation'], ['@native-http-cache']]) {
   test(`actual trace configuration isolates only activation-free probes ${JSON.stringify(tags)}`, async () => {
     const calls = [];
     const state = { testInfo: { tags }, context: { tracing: { async start(options) {
@@ -20,6 +20,18 @@ for (const tags of [[], ['@native-visibility'], ['@native-visibility', '@native-
     assert.deepEqual(calls.map(call => call.kind), ['trace', 'route']);
     assert.deepEqual(calls[0].options, { screenshots: true,
       snapshots: !tags.includes('@native-no-activation'), sources: true });
+    assert.equal(state.traceStarted, true);
+  });
+}
+
+for (const fixture of ['prefetchFixture', 'nativeRedirectCacheFixture']) {
+  test(`native network fixture ${fixture} retains traces without disabling HTTP cache through routing`, async () => {
+    const calls = [];
+    const state = { [fixture]: {}, testInfo: { tags: ['@native-visibility'] }, context: {
+      tracing: { async start() { calls.push('trace'); } }, async route() { calls.push('route'); }
+    } };
+    await configure(state);
+    assert.deepEqual(calls, ['trace']);
     assert.equal(state.traceStarted, true);
   });
 }

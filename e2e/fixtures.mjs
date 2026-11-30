@@ -127,6 +127,7 @@ export class ExtensionHarness {
       throw new Error('Session restoration requires an installed, headed native profile');
     }
     this.timezone = timezone;
+    const nativeNetwork = this.nativeRedirectCacheFixture || this.prefetchFixture;
     // A unique test profile is mandatory. Never connect to a personal browser.
     const extensionOptions = temporaryExtensionOptions(this.extensionPath);
     const launchOptions = {
@@ -142,9 +143,9 @@ export class ExtensionHarness {
         ...(this.navigationCompletionFixture?.tls ? [
           `--ignore-certificate-errors-spki-list=${this.navigationCompletionFixture.tls.spki}`
         ] : []),
-        ...(this.prefetchFixture ? [
-          `--ignore-certificate-errors-spki-list=${this.prefetchFixture.spki}`,
-          `--host-resolver-rules=${this.prefetchFixture.hostResolverRules}`, '--no-proxy-server'
+        ...(nativeNetwork ? [
+          `--ignore-certificate-errors-spki-list=${nativeNetwork.spki}`,
+          `--host-resolver-rules=${nativeNetwork.hostResolverRules}`, '--no-proxy-server'
         ] : []),
         // Restored pages and startup alarms run before Playwright routes exist.
         // This dedicated scenario cannot contact the production license host.
@@ -284,9 +285,9 @@ export class ExtensionHarness {
       snapshots: !this.testInfo.tags.includes('@native-no-activation'), sources: true };
     await this.context.tracing.start(this.traceOptions);
     this.traceStarted = true;
-    // Even a route.continue() handler disables HTTP caching. Native prefetch
-    // tests use real loopback TLS; launch DNS rules prevent production access.
-    if (this.prefetchFixture) return;
+    // Even a route.continue() handler disables HTTP caching. Native cache and
+    // prefetch tests use loopback TLS; launch DNS rules prevent production access.
+    if (this.prefetchFixture || this.nativeRedirectCacheFixture) return;
     await this.context.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -794,6 +795,12 @@ export const test = base.extend({
     const fixture = await startNoVarySearchFixture();
     try { await use(fixture); } finally { await fixture.close(); }
   },
+  nativeRedirectCacheFixture: async ({}, use, testInfo) => {
+    if (!testInfo.tags.includes('@native-http-cache')) return use(null);
+    const { startNativeRedirectCacheFixture } = await import('./native-redirect-cache-fixture.mjs');
+    const fixture = await startNativeRedirectCacheFixture();
+    try { await use(fixture); } finally { await fixture.close(); }
+  },
   startupGateRuntime: async ({}, use, testInfo) => {
     if (!testInfo.tags.includes('@native-startup-gate')) return use(null);
     const runtime = await createStartupGateRuntime(extensionPath);
@@ -810,7 +817,7 @@ export const test = base.extend({
     const fixture = await startNavigationCompletionFixture({ protocol: 'https:' });
     try { await use(fixture); } finally { await fixture.close(); }
   },
-  extension: async ({ initialTimezone, nativePrefetchServer, startupGateRuntime, navigationCompletionRuntime, navigationCompletionFixture }, use, testInfo) => {
+  extension: async ({ initialTimezone, nativePrefetchServer, nativeRedirectCacheFixture, startupGateRuntime, navigationCompletionRuntime, navigationCompletionFixture }, use, testInfo) => {
     const source = navigationCompletionRuntime?.directory || startupGateRuntime?.directory || extensionPath;
     const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
     expect(manifest.version, 'The test target version must match BD_EXPECTED_VERSION').toBe(expectedVersion);
@@ -821,6 +828,7 @@ export const test = base.extend({
     harness.navigationCompletionRuntime = navigationCompletionRuntime;
     harness.navigationCompletionFixture = navigationCompletionFixture;
     harness.prefetchFixture = nativePrefetchServer;
+    harness.nativeRedirectCacheFixture = nativeRedirectCacheFixture;
     try {
       try { await harness.launch({ timezone: initialTimezone }); }
       catch (error) {
