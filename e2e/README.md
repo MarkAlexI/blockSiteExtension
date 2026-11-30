@@ -4,7 +4,7 @@
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **117 = 101 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **118 = 102 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
@@ -33,6 +33,13 @@ Scenario 116 measures forty distinct custom redirects with real held HTTP
 301/302 responses, a successful landing and a repeated-pair loop control.
 Every native checkpoint and counter is checked; encoded fragments and
 unrelated Daily Limit millisecond remainders must remain intact.
+
+Scenario 118 delays selected actual native `tabs.onUpdated` completion callbacks
+in an owned temporary runtime. It checks completion after an SPA fragment change,
+a stale callback while a newer HTTP chain is loading, and JavaScript revisits
+after completed web/blocked documents. Native arguments, production worker body
+and manifest are preserved; exact counters, URL fragments and unrelated Daily
+Limit millisecond budgets are required.
 
 ## macOS smoke CI
 
