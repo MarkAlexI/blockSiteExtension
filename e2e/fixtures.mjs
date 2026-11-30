@@ -139,6 +139,9 @@ export class ExtensionHarness {
       env: timezone ? { ...process.env, TZ: timezone } : undefined,
       viewport: { width: 1280, height: 900 },
       args: [...extensionOptions.args,
+        ...(this.navigationCompletionFixture?.tls ? [
+          `--ignore-certificate-errors-spki-list=${this.navigationCompletionFixture.tls.spki}`
+        ] : []),
         ...(this.prefetchFixture ? [
           `--ignore-certificate-errors-spki-list=${this.prefetchFixture.spki}`,
           `--host-resolver-rules=${this.prefetchFixture.hostResolverRules}`, '--no-proxy-server'
@@ -801,7 +804,13 @@ export const test = base.extend({
     const runtime = await createNavigationCompletionRuntime(extensionPath);
     try { await use(runtime); } finally { await runtime.close(); }
   },
-  extension: async ({ initialTimezone, nativePrefetchServer, startupGateRuntime, navigationCompletionRuntime }, use, testInfo) => {
+  navigationCompletionFixture: async ({}, use, testInfo) => {
+    if (!testInfo.tags.includes('@native-completion-https')) return use(null);
+    const { startNavigationCompletionFixture } = await import('./navigation-completion-fixture.mjs');
+    const fixture = await startNavigationCompletionFixture({ protocol: 'https:' });
+    try { await use(fixture); } finally { await fixture.close(); }
+  },
+  extension: async ({ initialTimezone, nativePrefetchServer, startupGateRuntime, navigationCompletionRuntime, navigationCompletionFixture }, use, testInfo) => {
     const source = navigationCompletionRuntime?.directory || startupGateRuntime?.directory || extensionPath;
     const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
     expect(manifest.version, 'The test target version must match BD_EXPECTED_VERSION').toBe(expectedVersion);
@@ -810,6 +819,7 @@ export const test = base.extend({
     const harness = new ExtensionHarness(profile, testInfo, manifest, source);
     harness.startupGateRuntime = startupGateRuntime;
     harness.navigationCompletionRuntime = navigationCompletionRuntime;
+    harness.navigationCompletionFixture = navigationCompletionFixture;
     harness.prefetchFixture = nativePrefetchServer;
     try {
       try { await harness.launch({ timezone: initialTimezone }); }
