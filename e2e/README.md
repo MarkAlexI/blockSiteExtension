@@ -4,7 +4,7 @@
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **122 = 106 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **123 = 107 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
@@ -104,6 +104,26 @@ scenario121 and ordinary-package46 remain unchanged. This covers the controlled
 late network response, not every event interleaving, process swap, prerender,
 OOPIF, Android or sleep/wake. The body is in core and Firefox128 compatibility;
 macOS smoke remains24. Local headless results need their own headed CI.
+
+Scenario 123 exercises static/dynamic/session DNR precedence with16 real HTTP
+fetch cases in two enable/add orders. Each source wins with explicit priorities;
+same-priority allow/block/redirect precedence is checked separately from the
+same-action redirect tie. Firefox's documented session tie-break is checked;
+Chromium may choose any matching redirect and no stable tie order is assumed.
+Dynamic/session insertion arrays are reversed in the second phase.
+
+Only the disposable manifest appends a static ruleset and its generated JSON.
+All existing runtime files except that manifest are byte-identical, including
+the worker; permissions are unchanged. The owned profile's minute reconcile
+alarm is paused while manual fixture dynamic rules are installed, then restored
+before ordinary production Basic/exhausted Daily Limit main-frame controls.
+This isolates native XHR precedence from production synchronization; it is not a
+cold-start or lifecycle test. The control document's encoded fragment/token/
+timeOrigin and123417/43991/60000ms budgets stay exact. Fixture rules are removed,
+original rulesets retained and the temporary package deleted. No feedback or
+request-observer permission, fake clock or synthetic network response is used.
+Old104/121/122 remain unchanged. Core runs123 in both engines and Firefox128
+compatibility includes it; macOS smoke remains24. Fresh own headed CI is required.
 
 ## macOS smoke CI
 
