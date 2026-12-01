@@ -4,7 +4,7 @@
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **121 = 105 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **122 = 106 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
@@ -83,6 +83,27 @@ This is HTTP/cross-origin-port coverage, not all cross-site/OOPIF, HTTPS, worker
 subrequest or mobile variations. The test is in core; macOS smoke remains 24.
 Local Firefox validation and Node/API-model checks do not replace fresh native
 Chromium CI for this candidate.
+
+Scenario 122 observes native request, webNavigation and tabs events while an
+old document's real sendBeacon POST is held at an owned HTTP server. The same
+tab navigates between 127.0.0.1 and 127.0.0.2, then changes history/hash without
+reloading, then reaches a native Basic or exhausted Daily Limit blocked page.
+Only after that page is complete does the server return the old POST's 204.
+The raw late request remains owned by the old document and must leave the new
+blocked document, counters and 123417/43991/60000ms budgets intact. API clocks
+remain separate; no total cross-API event order is required. Native HTTP-document
+IDs are required on Chrome106+/Firefox153+, while Firefox128 is independently
+checked by native frame0, DOM tokens and performance.timeOrigin. Blocked-page
+DOM is read directly, without scripting injection into extension pages. Firefox
+correlates it with native commits; Chromium filters extension-scheme navigation
+events, so no blocked-page native frame/document ID is fabricated.
+
+Only the disposable test manifest adds read-only webRequest and webNavigation.
+The release manifest, worker and all other runtime bytes stay unchanged;
+scenario121 and ordinary-package46 remain unchanged. This covers the controlled
+late network response, not every event interleaving, process swap, prerender,
+OOPIF, Android or sleep/wake. The body is in core and Firefox128 compatibility;
+macOS smoke remains24. Local headless results need their own headed CI.
 
 ## macOS smoke CI
 

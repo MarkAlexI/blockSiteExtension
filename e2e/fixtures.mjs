@@ -1,6 +1,7 @@
 import { createStartupGateRuntime } from './startup-gate-runtime.mjs';
 import { createNavigationCompletionRuntime } from './navigation-completion-runtime.mjs';
 import { createFrameRequestResources } from './frame-request-scenarios.mjs';
+import { createNavigationTraceResources } from './navigation-trace-scenarios.mjs';
 import { chromium } from 'playwright';
 import { test as base, expect } from 'playwright/test';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -791,6 +792,11 @@ export class ExtensionHarness {
 
 export const test = base.extend({
   initialTimezone: [undefined, { option: true }],
+  navigationTraceResources: async ({}, use, testInfo) => {
+    if (!testInfo.tags.includes('@native-navigation-trace')) return use(null);
+    const resources = await createNavigationTraceResources(extensionPath);
+    try { await use(resources); } finally { await resources.close(); }
+  },
   frameRequestResources: async ({}, use, testInfo) => {
     if (!testInfo.tags.includes('@native-frame-requests')) return use(null);
     const resources = await createFrameRequestResources(extensionPath);
@@ -823,8 +829,8 @@ export const test = base.extend({
     const fixture = await startNavigationCompletionFixture({ protocol: 'https:' });
     try { await use(fixture); } finally { await fixture.close(); }
   },
-  extension: async ({ initialTimezone, nativePrefetchServer, nativeRedirectCacheFixture, startupGateRuntime, navigationCompletionRuntime, navigationCompletionFixture, frameRequestResources }, use, testInfo) => {
-    const source = frameRequestResources?.runtime.directory || navigationCompletionRuntime?.directory || startupGateRuntime?.directory || extensionPath;
+  extension: async ({ initialTimezone, nativePrefetchServer, nativeRedirectCacheFixture, startupGateRuntime, navigationCompletionRuntime, navigationCompletionFixture, frameRequestResources, navigationTraceResources }, use, testInfo) => {
+    const source = navigationTraceResources?.runtime.directory || frameRequestResources?.runtime.directory || navigationCompletionRuntime?.directory || startupGateRuntime?.directory || extensionPath;
     const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
     expect(manifest.version, 'The test target version must match BD_EXPECTED_VERSION').toBe(expectedVersion);
     expect(manifest.background.service_worker).toBe('scripts/service_worker.js');
@@ -837,7 +843,9 @@ export const test = base.extend({
     harness.nativeRedirectCacheFixture = nativeRedirectCacheFixture;
     harness.frameRequestRuntime = frameRequestResources?.runtime;
     harness.frameRequestFixture = frameRequestResources?.server;
-    harness.navigationFixture = frameRequestResources?.server;
+    harness.navigationTraceRuntime = navigationTraceResources?.runtime;
+    harness.navigationTraceFixture = navigationTraceResources?.server;
+    harness.navigationFixture = navigationTraceResources?.server || frameRequestResources?.server;
     try {
       try { await harness.launch({ timezone: initialTimezone }); }
       catch (error) {

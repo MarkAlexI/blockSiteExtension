@@ -29,6 +29,7 @@ export const testFiles = Object.freeze([
   'session-restore-native.spec.mjs',
   'frames-native.spec.mjs',
   'frame-requests.spec.mjs',
+  'navigation-trace.spec.mjs',
   'no-vary-search.spec.mjs',
   'warm-redirect-cache.spec.mjs',
   'popup-tab-target.spec.mjs',
