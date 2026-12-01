@@ -219,7 +219,8 @@ export class ExtensionHarness {
           noDefaults: this.testInfo.tags.includes('@native-visibility'),
           prepareOptions: { waitForInstall, installTitle, restoreSession,
             beforeInstallReady: readiness => requireWorkerCatalogBeforeCleanup(this.nativeOwner.endpoint,
-              readiness, { testInfo: this.testInfo }) },
+              readiness, { testInfo: this.testInfo,
+                browserWebSocketDebuggerUrl: this.nativeOwner.webSocketDebuggerUrl }) },
           onPrepared: prepared => this.testInfo.attach('native-pages-before-cdp', {
             contentType: 'application/json', body: JSON.stringify(prepared)
           })

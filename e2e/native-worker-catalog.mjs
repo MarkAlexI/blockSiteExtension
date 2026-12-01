@@ -5,7 +5,7 @@ import { readNativeI18n, requireNativeI18n } from './native-i18n.mjs';
 // Close this worker-only CDP transport before any page cleanup or scenario;
 // session restore and cold/idle observations never enter this prerequisite.
 export async function requireWorkerCatalogBeforeCleanup(endpoint, readiness,
-  { testInfo, Socket = globalThis.WebSocket } = {}) {
+  { testInfo, browserWebSocketDebuggerUrl, Socket = globalThis.WebSocket } = {}) {
   if (!readiness.waitForInstall) return null;
   const workers = readiness.targets.filter(target => target.type === 'service_worker' &&
     /^chrome-extension:\/\/[a-p]{32}\/scripts\/service_worker\.js$/.test(target.url));
@@ -16,22 +16,37 @@ export async function requireWorkerCatalogBeforeCleanup(endpoint, readiness,
   assert.equal(url.protocol, 'ws:');
   assert.equal(url.host, new URL(endpoint).host, 'worker CDP belongs to the owned browser');
   assert.equal(url.pathname, `/devtools/page/${target.id}`);
+  const browserUrl = new URL(browserWebSocketDebuggerUrl);
+  assert.equal(browserUrl.protocol, 'ws:');
+  assert.equal(browserUrl.host, new URL(endpoint).host, 'browser CDP belongs to the owned browser');
+  assert.match(browserUrl.pathname, /^\/devtools\/browser\/[a-zA-Z0-9-]+$/);
   assert.equal(typeof Socket, 'function', 'native worker prerequisite requires Node 22 WebSocket');
 
   return requireNativeI18n({ id, testInfo }, { async evaluate() {
-    const socket = new Socket(url.href);
+    // A listed worker's direct /devtools/page channel stalled during a native
+    // macOS restart. Attach that exact target through the already discovered
+    // browser endpoint instead; no page, reload or second attempt is involved.
+    const startedAt = Date.now(), socket = new Socket(browserUrl.href);
     return new Promise((resolve, reject) => {
       let settled = false, replied = false, value;
+      let opened = false, sessionId = null, receivedMessages = 0;
+      const loadedSessions = new Set(), commandsSent = [];
       let context = null, scriptLoaded = false, runtimeEnabled = false, resumed = false, evaluating = false;
       const finish = error => {
         if (settled) return; settled = true; clearTimeout(timer);
         if (error) {
           error.nativeReadiness = { phase: 'worker-catalog', targetId: target.id, url: target.url,
-            context, scriptLoaded, runtimeEnabled, resumed, evaluating, replied };
+            context, scriptLoaded, runtimeEnabled, resumed, evaluating, replied,
+            opened, sessionId, commandsSent, receivedMessages,
+            timeoutMs: readiness.timeout, elapsedMs: Date.now() - startedAt };
           socket.close(); reject(error);
         } else resolve(value);
       };
-      const send = (id, method, params = {}) => socket.send(JSON.stringify({ id, method, params }));
+      const send = (id, method, params = {}, worker = true) => {
+        const command = { id, method, params, ...(worker ? { sessionId } : {}) };
+        commandsSent.push({ id, method, ...(worker ? { sessionId } : {}) });
+        socket.send(JSON.stringify(command));
+      };
       const evaluate = () => {
         if (settled || evaluating || !runtimeEnabled || !resumed || !scriptLoaded || !context) return;
         evaluating = true;
@@ -44,16 +59,35 @@ export async function requireWorkerCatalogBeforeCleanup(endpoint, readiness,
       socket.addEventListener('close', () => finish(replied ? null : new Error('Native worker catalog transport closed before its reply')));
       socket.addEventListener('open', () => {
         if (settled) return;
-        // Match Chromium 151 / Playwright's worker bootstrap: a V8 context can
-        // precede extension bindings and module imports. The script-loaded
-        // event is replayed on attach if execution already finished.
-        send(1, 'Runtime.enable');
-        send(2, 'Runtime.runIfWaitingForDebugger');
+        opened = true;
+        send(0, 'Target.attachToTarget', { targetId: target.id, flatten: true }, false);
       });
       socket.addEventListener('message', event => {
         if (settled || replied) return;
         let packet;
         try { packet = JSON.parse(event.data); } catch (error) { finish(error); return; }
+        receivedMessages++;
+        if (packet.id === 0 && !packet.sessionId) {
+          if (packet.error || typeof packet.result?.sessionId !== 'string' || !packet.result.sessionId) {
+            finish(new Error(`Native worker attach failed: ${JSON.stringify(packet.error || packet.result)}`)); return;
+          }
+          if (sessionId) { finish(new Error('Native worker attachment replied twice')); return; }
+          sessionId = packet.result.sessionId;
+          scriptLoaded = loadedSessions.has(sessionId); loadedSessions.clear();
+          // Match Chromium 151 / Playwright's worker bootstrap: a V8 context can
+          // precede extension bindings and module imports. The script-loaded
+          // event can precede the attach reply when execution already finished.
+          send(1, 'Runtime.enable'); send(2, 'Runtime.runIfWaitingForDebugger'); return;
+        }
+        if (!sessionId) {
+          if (packet.method === 'Inspector.workerScriptLoaded' && typeof packet.sessionId === 'string')
+            loadedSessions.add(packet.sessionId);
+          return;
+        }
+        if (packet.method === 'Target.detachedFromTarget' && packet.params?.sessionId === sessionId) {
+          finish(new Error('Native worker detached before catalog observation completed')); return;
+        }
+        if (packet.sessionId !== sessionId) return;
         if (packet.method === 'Runtime.executionContextCreated') {
           const candidate = packet.params?.context;
           if (candidate?.auxData?.isDefault === false) return;

@@ -5,10 +5,11 @@ import { requireWorkerCatalogBeforeCleanup } from '../e2e/native-worker-catalog.
 
 const id = 'a'.repeat(32), endpoint = 'http://127.0.0.1:12345';
 const origin = `chrome-extension://${id}`;
+const browserWebSocketDebuggerUrl = 'ws://127.0.0.1:12345/devtools/browser/owned-browser';
 const messages = { header: 'Site Blocker', deletebtn: 'Delete', blockingmode_header: 'Blocking',
   daily_limit_usage: '7 / 10 min', '@@extension_id': id, '@@ui_locale': 'en', '@@bidi_dir': 'ltr' };
 
-function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = false, isolatedContext = false } = {}) {
+function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = false, isolatedContext = false, foreignSession = false } = {}) {
   const events = [], commands = [], calls = [], attachments = [];
   let moduleLoaded = loadedBeforeAttach;
   const globals = { location: { href: `${origin}/scripts/service_worker.js` }, chrome: {
@@ -19,18 +20,31 @@ function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = fals
     constructor(url) {
       super(); this.closed = false; events.push(['connect', url]);
       queueMicrotask(() => {
+        if (mode === 'open-hang') return;
         this.dispatchEvent(new Event('open'));
-        if (loadedBeforeAttach) this.packet({ method: 'Inspector.workerScriptLoaded' });
       });
     }
-    packet(packet) { this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(packet) })); }
+    packet(packet, root = false) { this.dispatchEvent(new MessageEvent('message', {
+      data: JSON.stringify({ ...(!root ? { sessionId: 'owned-session' } : {}), ...packet }) })); }
     send(text) {
       const command = JSON.parse(text); commands.push(command);
+      if (command.method === 'Target.attachToTarget') {
+        assert.deepEqual(command, { id: 0, method: 'Target.attachToTarget', params: { targetId: 'worker', flatten: true } });
+        queueMicrotask(() => {
+          if (mode === 'attach-hang') return;
+          if (mode === 'attach-error') { this.packet({ id: 0, error: { message: 'Cannot attach' } }, true); return; }
+          if (loadedBeforeAttach) this.packet({ method: 'Inspector.workerScriptLoaded' });
+          this.packet({ id: 0, result: { sessionId: 'owned-session' } }, true);
+        }); return;
+      }
+      assert.equal(command.sessionId, 'owned-session');
       if (command.method === 'Runtime.enable') {
         queueMicrotask(() => {
           if (mode === 'protocol-error') { this.packet({ id: command.id, error: { message: 'Runtime unavailable' } }); return; }
           if (isolatedContext) this.packet({ method: 'Runtime.executionContextCreated',
             params: { context: { id: 99, auxData: { isDefault: false } } } });
+          if (foreignSession) this.packet({ sessionId: 'unrelated-session', method: 'Runtime.executionContextCreated',
+            params: { context: { id: 99, auxData: { isDefault: true } } } });
           this.packet({ method: 'Runtime.executionContextCreated', params: { context: {
             id: 23, uniqueId: 'owned-context', origin, auxData: { isDefault: true } } } });
           this.packet({ id: command.id, result: {} });
@@ -43,6 +57,7 @@ function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = fals
           if (mode === 'context-destroyed') {
             this.packet({ method: 'Runtime.executionContextDestroyed', params: { executionContextId: 23 } }); return;
           }
+          if (mode === 'detached') { this.packet({ method: 'Target.detachedFromTarget', params: { sessionId: 'owned-session' } }, true); return; }
           if (mode === 'hang') return;
           moduleLoaded = true;
           this.packet({ method: 'Inspector.workerScriptLoaded' });
@@ -62,7 +77,7 @@ function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = fals
         if (mode === 'exception') throw new Error('binding unavailable');
         result = { result: { value: runInNewContext(command.params.expression, scope) } };
       } catch (error) { result = { exceptionDetails: { text: String(error) } }; }
-      const packet = { id: command.id, result };
+      const packet = { id: command.id, result, sessionId: mode === 'wrong-session' ? 'unrelated-session' : 'owned-session' };
       queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
         data: mode === 'invalid-json' ? '{' : JSON.stringify(packet)
       })));
@@ -73,7 +88,7 @@ function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = fals
     }
   }
   const readiness = { waitForInstall: true, installReady: { id: 'options' },
-    timeout: ['hang', 'evaluation-hang'].includes(mode) ? 20 : 1000,
+    timeout: ['hang', 'evaluation-hang', 'open-hang', 'attach-hang', 'wrong-session'].includes(mode) ? 20 : 1000,
     targets: [{ id: 'options', type: 'page', url: `${origin}/options/options.html` },
       { id: 'worker', type: 'service_worker', url: `${origin}/scripts/service_worker.js`,
         webSocketDebuggerUrl: 'ws://127.0.0.1:12345/devtools/page/worker' }] };
@@ -84,7 +99,7 @@ function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = fals
   return { readiness, Socket, testInfo, events, commands, calls, attachments };
 }
 const observe = f => requireWorkerCatalogBeforeCleanup(endpoint, f.readiness,
-  { Socket: f.Socket, testInfo: f.testInfo });
+  { Socket: f.Socket, testInfo: f.testInfo, browserWebSocketDebuggerUrl });
 
 test('native catalog waits for module evaluation and targets its real context before cleanup', async () => {
   const f = fixture();
@@ -92,7 +107,8 @@ test('native catalog waits for module evaluation and targets its real context be
   assert.equal(snapshot.predefinedMessages['@@extension_id'], id);
   assert.equal(snapshot.messages.daily_limit_usage, '7 / 10 min');
   assert.deepEqual(f.commands.map(command => command.method),
-    ['Runtime.enable', 'Runtime.runIfWaitingForDebugger', 'Runtime.evaluate']);
+    ['Target.attachToTarget', 'Runtime.enable', 'Runtime.runIfWaitingForDebugger', 'Runtime.evaluate']);
+  assert.deepEqual(f.events[0], ['connect', browserWebSocketDebuggerUrl]);
   assert.equal(f.commands.at(-1).params.contextId, 23);
   assert.deepEqual(f.calls, Object.keys(messages));
   assert.equal(f.attachments[0].label, 'native-worker-i18n-before-cleanup');
@@ -123,6 +139,12 @@ test('unrelated isolated contexts cannot receive the native extension catalog ev
   assert.equal(f.commands.at(-1).params.contextId, 23);
 });
 
+test('events from another flattened session never select its default context', async () => {
+  const f = fixture({ foreignSession: true });
+  assert.equal((await observe(f)).id, id);
+  assert.equal(f.commands.at(-1).params.contextId, 23);
+});
+
 test('an empty native bundle fails before cleanup with its unmodified diagnostic snapshot', async () => {
   const f = fixture({ catalog: {} });
   await assert.rejects(observe(f), /Native i18n binding failed/);
@@ -149,7 +171,17 @@ for (const url of ['ws://127.0.0.1:9999/devtools/page/worker',
   });
 }
 
-for (const mode of ['exception', 'invalid-json', 'close', 'error', 'protocol-error', 'context-destroyed', 'hang', 'evaluation-hang']) {
+for (const url of ['ws://127.0.0.1:9999/devtools/browser/owned-browser', 'ws://127.0.0.1:12345/devtools/page/worker']) {
+  test('native catalog refuses an unowned or non-browser root endpoint ' + url, async () => {
+    const f = fixture();
+    await assert.rejects(requireWorkerCatalogBeforeCleanup(endpoint, f.readiness,
+      { Socket: f.Socket, testInfo: f.testInfo, browserWebSocketDebuggerUrl: url }));
+    assert.deepEqual(f.events, []);
+  });
+}
+
+for (const mode of ['exception', 'invalid-json', 'close', 'error', 'protocol-error', 'context-destroyed', 'hang', 'evaluation-hang',
+  'open-hang', 'attach-hang', 'attach-error', 'detached', 'wrong-session']) {
   test('native catalog observation preserves transport failure without retry: ' + mode, async () => {
     const f = fixture({ mode });
     await assert.rejects(observe(f), error => {
@@ -161,7 +193,7 @@ for (const mode of ['exception', 'invalid-json', 'close', 'error', 'protocol-err
       }
       return true;
     });
-    const shouldEvaluate = !['protocol-error', 'context-destroyed', 'hang'].includes(mode);
+    const shouldEvaluate = !['protocol-error', 'context-destroyed', 'hang', 'open-hang', 'attach-hang', 'attach-error', 'detached'].includes(mode);
     assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, shouldEvaluate ? 1 : 0);
     if (!shouldEvaluate) assert.deepEqual(f.calls, []);
     assert.equal(f.attachments.length, 0);

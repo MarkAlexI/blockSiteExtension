@@ -7,6 +7,17 @@ unrelated query text, native blocking and unchanged Focus path/port scope.
 Inventory is **123 = 107 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
+Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
+clearing the deadline and releasing the last foreground accounting owner. The
+same 35-second deadline applies. Later snapshots and passive usage writes must
+preserve whole seconds and millisecond remainders, with no rounding or tolerance.
+
+The pre-cleanup native catalog check attaches only the listed extension worker
+through a flattened session on the owned browser CDP endpoint. It retains the
+module/context/native-i18n barriers and closes that connection before cleanup.
+It does not change scenario retries, deadlines, production code or idle/cold
+observers. macOS arm64 must verify the new transport in its own CI.
+
 The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
 The recent source is release commit `a34bc0cc203012a4b18d1740705f87b5e2b69a04`.
 Both cases retain saved budgets, fresh Options readiness, the original Focus
