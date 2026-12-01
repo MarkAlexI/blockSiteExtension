@@ -734,6 +734,15 @@ Workflow збирає CWS ZIP із tracked HEAD чинним `package:cws`, ро
 final extension state і traces як workflow artifact на 14 днів.
 Завантаження в CWS/Edge/AMO та deployment не виконує.
 
+Linux setup зберігає порядок APT-дзеркал образу GitHub: дзеркало всередині
+мережі хмарного провайдера й офіційні fallback-сервери. Не ставте зовнішні
+сервери першими: mirror transport починає вибір заново для кожного файла.
+Конфігурація `zzzz-blockdistraction-ci` застосовується після `zz-retries`
+образу: один retry, 15 секунд connect/inactivity timeout, без перекладів
+індексів, обов'язкова помилка за неповного update. Ефективні значення
+друкуються до Playwright `install-deps`; цей конфіг діє й для подальших
+APT-встановлень, включно з PulseAudio. Setup має окремий бюджет 8 хвилин.
+
 ## Автоматичний idle unload → native alarm wake
 
 `idle-native.spec.mjs` додає один Chromium-сценарій. Окремий запуск:

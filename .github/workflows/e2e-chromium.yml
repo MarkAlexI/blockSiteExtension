@@ -38,18 +38,18 @@ jobs:
         timeout-minutes: 8
         working-directory: e2e
         run: |
-          # The runner's first APT mirror stalled before tests in run 40307908607.
-          # Keep its mirror transport and signature checks, using official HTTPS archives.
-          test -f /etc/apt/apt-mirrors.txt
-          printf 'https://archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://security.ubuntu.com/ubuntu/\tpriority:2\n' |
-            sudo tee /etc/apt/apt-mirrors.txt
-          sudo tee /etc/apt/apt.conf.d/80blockdistraction-ci <<'APT'
-          Acquire::Retries "2";
-          Acquire::http::Timeout "20";
-          Acquire::https::Timeout "20";
+          # Keep the image's cloud-local mirror first and its official fallbacks.
+          # External-first lists stalled on each index/package in run 46651216134.
+          cat /etc/apt/apt-mirrors.txt
+          # Playwright invokes apt-get internally; sort after the image's zz-retries.
+          sudo tee /etc/apt/apt.conf.d/zzzz-blockdistraction-ci <<'APT'
+          Acquire::Retries "1";
+          Acquire::http::Timeout "15";
+          Acquire::https::Timeout "15";
           Acquire::Languages "none";
           APT::Update::Error-Mode "any";
           APT
+          apt-config dump Acquire::Retries Acquire::http::Timeout Acquire::https::Timeout Acquire::Languages APT::Update::Error-Mode
           npx playwright install-deps chromium
           sudo apt-get install --no-install-recommends -y openbox x11-utils xdotool xclip
       - name: Install Chromium
