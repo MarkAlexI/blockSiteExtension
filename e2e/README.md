@@ -4,7 +4,7 @@
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **120 = 104 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **121 = 105 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
@@ -65,6 +65,24 @@ server and deny other DNS names. Trust is scoped to the ephemeral leaf's SPKI;
 the existing route-based fixture and native prefetch fixture keep their coverage.
 The extension version remains 5.7.6 because only tests change. Node fixture/oracle
 checks do not establish native Chromium acceptance; this candidate needs fresh CI.
+
+Scenario 121 (`frame-requests.spec.mjs`) records native `webRequest` document
+types, frame IDs and parent IDs for a main document, direct iframe and nested
+iframe. Three owned HTTP origins use different loopback ports and `no-store`
+responses; native scripting IDs and DOM parent/child identities independently
+check the request journal. Top-level controls exercise the middle and leaf
+documents, then active Basic and exhausted Daily Limit rules must leave embedded
+documents intact while blocking those top-level targets. URL fragments, parent
+document identity, exact counters and 123417/43991/60000ms budgets are retained.
+
+Read-only `webRequest` is added only to this scenario's disposable test manifest.
+The product manifest and every other runtime byte, including the worker, remain
+unchanged. No blocking listener, worker instrumentation or new product permission
+is introduced. Existing scenario 46 remains the unmodified package acceptance.
+This is HTTP/cross-origin-port coverage, not all cross-site/OOPIF, HTTPS, worker
+subrequest or mobile variations. The test is in core; macOS smoke remains 24.
+Local Firefox validation and Node/API-model checks do not replace fresh native
+Chromium CI for this candidate.
 
 ## macOS smoke CI
 
