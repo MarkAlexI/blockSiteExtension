@@ -4,6 +4,7 @@ import { createFrameRequestResources } from './frame-request-scenarios.mjs';
 import { createNavigationTraceResources } from './navigation-trace-scenarios.mjs';
 import { createDnrPriorityResources } from './dnr-priority-scenarios.mjs';
 import { createMainFramePriorityResources } from './dnr-main-frame-scenarios.mjs';
+import { createAllowAllResources } from './dnr-allow-all-scenarios.mjs';
 import { chromium } from 'playwright';
 import { test as base, expect } from 'playwright/test';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -797,8 +798,9 @@ export const test = base.extend({
   initialTimezone: [undefined, { option: true }],
   dnrPriorityResources: async ({}, use, testInfo) => {
     const mainFrame = testInfo.tags.includes('@native-dnr-main-frame');
-    if (!mainFrame && !testInfo.tags.includes('@native-dnr-priorities')) return use(null);
-    const resources = await (mainFrame ? createMainFramePriorityResources : createDnrPriorityResources)(extensionPath);
+    const allowAll = testInfo.tags.includes('@native-dnr-allow-all');
+    if (!mainFrame && !allowAll && !testInfo.tags.includes('@native-dnr-priorities')) return use(null);
+    const resources = await (allowAll ? createAllowAllResources : mainFrame ? createMainFramePriorityResources : createDnrPriorityResources)(extensionPath);
     try { await use(resources); } finally { await resources.close(); }
   },
   navigationTraceResources: async ({}, use, testInfo) => {
