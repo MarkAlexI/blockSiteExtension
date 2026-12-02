@@ -6,6 +6,7 @@ import { createDnrPriorityResources } from './dnr-priority-scenarios.mjs';
 import { createMainFramePriorityResources } from './dnr-main-frame-scenarios.mjs';
 import { createAllowAllResources } from './dnr-allow-all-scenarios.mjs';
 import { createHeaderResources } from './dnr-headers-scenarios.mjs';
+import { createPeerResources } from './dnr-peers-fixture.mjs';
 import { chromium } from 'playwright';
 import { test as base, expect } from 'playwright/test';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
@@ -146,6 +147,7 @@ export class ExtensionHarness {
       env: timezone ? { ...process.env, TZ: timezone } : undefined,
       viewport: { width: 1280, height: 900 },
       args: [...extensionOptions.args,
+        ...(this.dnrPeerResources ? ['--enable-unsafe-extension-debugging'] : []),
         ...(this.navigationCompletionFixture?.tls ? [
           `--ignore-certificate-errors-spki-list=${this.navigationCompletionFixture.tls.spki}`
         ] : []),
@@ -162,8 +164,11 @@ export class ExtensionHarness {
     // Native-locale scenarios and macOS acceptance finish the first native
     // locale IPC before Playwright attaches renderers. The ordinary persistent
     // context path can leave an empty native bundle in both pages and worker.
-    if (process.platform === 'darwin' || this.testInfo.tags.includes('@native-visibility') ||
-        this.testInfo.tags.includes('@native-i18n')) {
+    // The peers fixture installs/removes only its generated helper extensions.
+    // Extensions.* requires the pipe used by launchPersistentContext. It does
+    // not need native visibility; all counted budgets are inactive invariants.
+    if (!this.dnrPeerResources && (process.platform === 'darwin' || this.testInfo.tags.includes('@native-visibility') ||
+        this.testInfo.tags.includes('@native-i18n'))) {
       // A second CDP session cannot release the visibility capture handle
       // held by Playwright's original session. Use the documented noDefaults
       // connection on this fixture's isolated persistent profile.
@@ -797,6 +802,11 @@ export class ExtensionHarness {
 
 export const test = base.extend({
   initialTimezone: [undefined, { option: true }],
+  dnrPeerResources: async ({}, use, testInfo) => {
+    if (!testInfo.tags.includes('@native-dnr-peers')) return use(null);
+    const resources = await createPeerResources(extensionPath);
+    try { await use(resources); } finally { await resources.close(); }
+  },
   dnrPriorityResources: async ({}, use, testInfo) => {
     const mainFrame = testInfo.tags.includes('@native-dnr-main-frame');
     const allowAll = testInfo.tags.includes('@native-dnr-allow-all');
@@ -842,7 +852,7 @@ export const test = base.extend({
     const fixture = await startNavigationCompletionFixture({ protocol: 'https:' });
     try { await use(fixture); } finally { await fixture.close(); }
   },
-  extension: async ({ initialTimezone, nativePrefetchServer, nativeRedirectCacheFixture, startupGateRuntime, navigationCompletionRuntime, navigationCompletionFixture, frameRequestResources, navigationTraceResources, dnrPriorityResources }, use, testInfo) => {
+  extension: async ({ initialTimezone, nativePrefetchServer, nativeRedirectCacheFixture, startupGateRuntime, navigationCompletionRuntime, navigationCompletionFixture, frameRequestResources, navigationTraceResources, dnrPriorityResources, dnrPeerResources }, use, testInfo) => {
     const source = dnrPriorityResources?.runtime.directory || navigationTraceResources?.runtime.directory || frameRequestResources?.runtime.directory || navigationCompletionRuntime?.directory || startupGateRuntime?.directory || extensionPath;
     const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
     expect(manifest.version, 'The test target version must match BD_EXPECTED_VERSION').toBe(expectedVersion);
@@ -860,7 +870,8 @@ export const test = base.extend({
     harness.navigationTraceFixture = navigationTraceResources?.server;
     harness.dnrPriorityRuntime = dnrPriorityResources?.runtime;
     harness.dnrPriorityFixture = dnrPriorityResources?.server;
-    harness.navigationFixture = dnrPriorityResources?.server || navigationTraceResources?.server || frameRequestResources?.server;
+    harness.dnrPeerResources = dnrPeerResources;
+    harness.navigationFixture = dnrPeerResources || dnrPriorityResources?.server || navigationTraceResources?.server || frameRequestResources?.server;
     try {
       try { await harness.launch({ timezone: initialTimezone }); }
       catch (error) {
