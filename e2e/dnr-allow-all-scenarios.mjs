@@ -22,6 +22,11 @@ async function closePage(e,page) {
   if(page.close)await page.close();else await e.command('browsingContext.close',{context:page.context});
 }
 async function click(page,id) {
+  // The other-tab control leaves this document in the background. Native
+  // noDefaults connections preserve that state, so foreground the real tab
+  // before Playwright waits for animation frames to establish click stability.
+  // Firefox's Page.click already selects its tab through WebDriver.
+  if(page.bringToFront)await page.bringToFront();
   if(page.click)await page.click(`#${id}`);else await page.locator(`#${id}`).click({noWaitAfter:true});
 }
 async function readyTree(page,urls) {
