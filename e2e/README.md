@@ -51,6 +51,17 @@ distinct; new Chromium native acceptance must come from its own CI.
 
 ## Independent extension precedence scenario 127
 
+Chromium helper removal uses a native registry barrier. Before sending exactly
+one Extensions.uninstall command, Extensions.getExtensions must identify the
+owned helper by ID, source path, name, version and enabled state. Completion
+requires that ID to disappear while every other unpacked registry entry stays
+unchanged. A successful protocol reply alone is insufficient. A pending reply
+from Chromium's post-uninstall data cleanup does not gate this observed state.
+Registry reads share a five-second deadline; protocol failures propagate and
+cleanup never replays an attempted uninstall. Lifecycle evidence retains the
+before/after registry lists and response state at observation. The original
+reinstall, DNR readbacks and all fifteen post-cleanup HTTP controls remain strict.
+
 The production runtime is used without manifest or worker changes. Two generated
 helper extensions have only DNR host access to loopback. Native install A/B,
 uninstall/reinstall A, per-helper rule readbacks and three causal ruleset-disable

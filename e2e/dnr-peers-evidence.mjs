@@ -76,6 +76,17 @@ export function requirePeerEvidence(e) {
   assert.deepEqual(e.lifecycle.map(row=>[row.operation,row.name]),[
     ['install','a'],['install','b'],['uninstall','a'],['install','a'],['uninstall','a'],['uninstall','b']]);
   const installations=e.lifecycle.filter(row=>row.operation==='install'),ids={a:installations[0].id,b:installations[1].id};
+  if(engine==='chromium')for(const row of e.lifecycle.filter(row=>row.operation==='uninstall')) {
+    const proof=row.removal;assert.ok(proof,'native registry removal evidence');
+    assert.equal(proof.id,row.id);assert.equal(proof.method,'Extensions.uninstall');
+    assert.equal(proof.phase,'registry-absence-confirmed');
+    assert.ok(['pending','succeeded'].includes(proof.responseAtObservation));
+    assert.ok(Number.isInteger(proof.registryReads)&&proof.registryReads>=2);
+    const target=proof.before.find(value=>value.id===row.id);assert.ok(target);
+    assert.equal(target.path,proof.directory);assert.equal(target.version,'1.0.0');assert.equal(target.enabled,true);
+    assert.equal(target.name,`BlockDistraction owned QA peer ${row.name}`);
+    assert.deepEqual(proof.after,proof.before.filter(value=>value.id!==row.id),'only the owned helper was removed');
+  }
   assert.notEqual(ids.a,ids.b);assert.equal(installations[2].id,ids.a);
   assert.equal(new Set(installations.map(row=>row.registration.generation)).size,3);
   for(const row of installations) {

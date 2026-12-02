@@ -87,7 +87,7 @@ async function run(e) {
     }
     evidence.final=await state();evidence.storageEvents=(await observer.evaluate(readNavigationRestartObserver)).events;
     requirePeerEvidence(evidence);
-  }catch(error){primary=error;}
+  }catch(error){if(error.nativePeerRemoval)evidence.removalFailure=error.nativePeerRemoval;primary=error;}
   finally {
     try{await peers.close();}catch(error){evidence.peerCleanupError=String(error);primary||=error;}
     if(observer)for(const cleanup of [async()=>{evidence.storageEvents=(await observer.evaluate(readNavigationRestartObserver)).events;},

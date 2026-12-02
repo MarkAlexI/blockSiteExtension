@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {readPeerState,enablePeerRules,peerNames} from './dnr-peers-fixture.mjs';
+import {removeOwnedChromiumPeer} from './dnr-peer-removal.mjs';
 
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export class OwnedPeers {
@@ -61,16 +62,21 @@ export class OwnedPeers {
   async uninstall(name) {
     this.definition(name);const owned=this.installed.get(name);assert.ok(owned,'uninstall only a peer installed by this controller');
     assert.notEqual(owned.id,this.e.id);
+    assert.ok(!owned.removalAttempted,'an attempted native uninstall must not be replayed');
+    owned.removalAttempted=true;
     // Close only the page created from this installation's native URL. Even
     // a page cleanup failure must still try to remove its owned extension.
     let pageError;
     try{if(owned.page){if(owned.page.close)await owned.page.close();else await this.e.command('browsingContext.close',{context:owned.page.context});}}
     catch(error){pageError=error;}
+    let removal;
     if(this.e.driver)await this.e.driver.uninstallAddon(owned.id);
     else {
-      await (await this.chromiumChannel()).send('Extensions.uninstall',{id:owned.id});
+      removal=await removeOwnedChromiumPeer(await this.chromiumChannel(),{
+        id:owned.id,name,directory:this.definition(name).directory,productionId:this.e.id
+      },this.removalTimeout);
     }
-    this.installed.delete(name);this.journal.push({operation:'uninstall',name,id:owned.id});
+    this.installed.delete(name);this.journal.push({operation:'uninstall',name,id:owned.id,...(removal?{removal}:{})});
     if(pageError)throw pageError;
   }
   async close() {
