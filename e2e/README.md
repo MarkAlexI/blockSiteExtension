@@ -1,5 +1,33 @@
 # BlockDistraction Chromium E2E **5.7.6**
 
+## Response header conditions scenario 128
+
+RuleCondition.responseHeaders is distinct from RuleAction.responseHeaders.
+Chromium 128+ can match response headers after a request reaches the server;
+Firefox 128/158 do not support those condition fields. This test separates the
+contracts instead of treating unsupported conditions as working filters.
+
+Chromium runs 30 cases across static/dynamic/session in two source orders:
+early/late POST block, header mismatch, excluded-header veto, late redirect,
+response modification, lower/equal/higher allowance cutoffs and a late allowance
+that cannot undo an early block. Six families have exact-URL causal controls:
+change only server headers or remove the earlier blocker. Native HTTP records
+prove POST-body arrival before late block, original and landing requests for
+late redirect, and no rewriting of already sent request headers. All 30 original
+URLs work after cleanup. Expected totals:126 attempts /30 blocked responses,
+120 HTTP probe/landing requests and90 control documents.
+
+Firefox separately asserts the unsupported boundary: static rules ignore both
+condition keys and block before HTTP even when headers would not match.
+Per-rule disable/restore proves ownership. Four dynamic/session batches must
+reject an unsupported condition atomically while retaining a valid sentinel;
+sentinel removal/restoration supplies positive controls. Expected totals:
+30 attempts /16 blocks,14 HTTP probes,12 documents. This does not claim Firefox
+response-condition support. Both branches preserve exact budgets/history and
+ordinary production blocks. Release permissions/worker bytes stay unchanged;
+only the owned temporary runtime gains a generated static fixture. Its minute
+alarm is paused for manual API rules and restored before production checks.
+
 ## allowAllRequests frame inheritance scenario 125
 
 The disposable runtime adds only an owned static ruleset and retains all release
@@ -93,7 +121,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **127 = 111 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **128 = 112 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,

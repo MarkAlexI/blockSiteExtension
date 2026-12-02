@@ -35,6 +35,7 @@ export const testFiles = Object.freeze([
   'dnr-allow-all.spec.mjs',
   'dnr-headers.spec.mjs',
   'dnr-peers.spec.mjs',
+  'dnr-response.spec.mjs',
   'no-vary-search.spec.mjs',
   'warm-redirect-cache.spec.mjs',
   'popup-tab-target.spec.mjs',

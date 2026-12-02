@@ -6,6 +6,7 @@ import { createDnrPriorityResources } from './dnr-priority-scenarios.mjs';
 import { createMainFramePriorityResources } from './dnr-main-frame-scenarios.mjs';
 import { createAllowAllResources } from './dnr-allow-all-scenarios.mjs';
 import { createHeaderResources } from './dnr-headers-scenarios.mjs';
+import { createResponseResources } from './dnr-response-scenarios.mjs';
 import { createPeerResources } from './dnr-peers-fixture.mjs';
 import { chromium } from 'playwright';
 import { test as base, expect } from 'playwright/test';
@@ -811,8 +812,9 @@ export const test = base.extend({
     const mainFrame = testInfo.tags.includes('@native-dnr-main-frame');
     const allowAll = testInfo.tags.includes('@native-dnr-allow-all');
     const headers = testInfo.tags.includes('@native-dnr-headers');
-    if (!headers && !mainFrame && !allowAll && !testInfo.tags.includes('@native-dnr-priorities')) return use(null);
-    const resources = await (headers ? createHeaderResources : allowAll ? createAllowAllResources : mainFrame ? createMainFramePriorityResources : createDnrPriorityResources)(extensionPath);
+    const response = testInfo.tags.includes('@native-dnr-response');
+    if (!response && !headers && !mainFrame && !allowAll && !testInfo.tags.includes('@native-dnr-priorities')) return use(null);
+    const resources = await (response ? createResponseResources : headers ? createHeaderResources : allowAll ? createAllowAllResources : mainFrame ? createMainFramePriorityResources : createDnrPriorityResources)(extensionPath);
     try { await use(resources); } finally { await resources.close(); }
   },
   navigationTraceResources: async ({}, use, testInfo) => {
