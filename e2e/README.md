@@ -759,14 +759,27 @@ Workflow збирає CWS ZIP із tracked HEAD чинним `package:cws`, ро
 final extension state і traces як workflow artifact на 14 днів.
 Завантаження в CWS/Edge/AMO та deployment не виконує.
 
-Linux setup зберігає порядок APT-дзеркал образу GitHub: дзеркало всередині
-мережі хмарного провайдера й офіційні fallback-сервери. Не ставте зовнішні
-сервери першими: mirror transport починає вибір заново для кожного файла.
-Конфігурація `zzzz-blockdistraction-ci` застосовується після `zz-retries`
-образу: один retry, 15 секунд connect/inactivity timeout, без перекладів
-індексів, обов'язкова помилка за неповного update. Ефективні значення
-друкуються до Playwright `install-deps`; цей конфіг діє й для подальших
-APT-встановлень, включно з PulseAudio. Setup має окремий бюджет 8 хвилин.
+Linux setup використовує `install-linux-dependencies.mjs` і порядок дзеркал
+образу GitHub. Кожна повна спроба має окремі індекси та кеш пакунків:
+до 40 секунд на update та 100 секунд загалом на завантаження, включно
+з PulseAudio. Повільна передача з постійним надходженням даних також
+обмежена цим часом. Після помилки вибирається наступне дзеркало, максимум
+дві спроби. Кеші спроб не змішуються; глобальні джерела образу не змінюються.
+Signed-By, Suites і Components з Ubuntu source зберігаються. Приватний
+main config читається після apt.conf.d образу: одна повторна спроба,
+15 секунд connect/inactivity timeout, без перекладів індексів, обов'язкова
+помилка за неповного update.
+
+Повний набір відсутніх залежностей Playwright визначає команда
+`install-deps --dry-run chromium` через симуляцію APT. Зберігаються Openbox,
+x11-utils, xdotool і xclip для всіх груп та PulseAudio з попередньою
+політикою рекомендованих пакетів для core/upgrade. Лише після завантаження
+всіх пакунків починається `apt-get install --no-download`. Помилка цього
+етапу зупиняє крок; окремого обриву чи повторного запуску dpkg немає.
+Фінальна перевірка залежностей через Playwright обов'язкова. Загальний
+бюджет setup 8 хвилин, строки job/scenario, desktop/audio controls і required
+gates збережені. Робота нового setup на публічному runner ще потребує
+власного CI; unit/command checks не замінюють його.
 
 ## Автоматичний idle unload → native alarm wake
 

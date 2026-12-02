@@ -33,25 +33,12 @@ jobs:
         working-directory: e2e
         run: npm ci
       - name: Install Linux dependencies
-        # Run 45975972251 was still downloading packages at the five-minute
-        # cutoff. Bound the download step separately from browser scenarios.
+        # Bound network acquisition separately; dpkg runs only with a full cache.
         timeout-minutes: 8
         working-directory: e2e
-        run: |
-          # Keep the image's cloud-local mirror first and its official fallbacks.
-          # External-first lists stalled on each index/package in run 46651216134.
-          cat /etc/apt/apt-mirrors.txt
-          # Playwright invokes apt-get internally; sort after the image's zz-retries.
-          sudo tee /etc/apt/apt.conf.d/zzzz-blockdistraction-ci <<'APT'
-          Acquire::Retries "1";
-          Acquire::http::Timeout "15";
-          Acquire::https::Timeout "15";
-          Acquire::Languages "none";
-          APT::Update::Error-Mode "any";
-          APT
-          apt-config dump Acquire::Retries Acquire::http::Timeout Acquire::https::Timeout Acquire::Languages APT::Update::Error-Mode
-          npx playwright install-deps chromium
-          sudo apt-get install --no-install-recommends -y openbox x11-utils xdotool xclip
+        env:
+          BD_E2E_GROUP: ${{ matrix.group }}
+        run: node install-linux-dependencies.mjs
       - name: Install Chromium
         timeout-minutes: 2
         working-directory: e2e
@@ -59,9 +46,7 @@ jobs:
       - name: Prepare native audio output
         if: matrix.group == 'core' || matrix.group == 'upgrade'
         timeout-minutes: 2
-        run: |
-          sudo apt-get install -y pulseaudio
-          bash e2e/start-audio.sh
+        run: bash e2e/start-audio.sh
       - name: Build and unpack the CWS package
         run: |
           npm run package:cws
