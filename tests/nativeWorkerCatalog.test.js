@@ -9,35 +9,42 @@ const browserWebSocketDebuggerUrl = 'ws://127.0.0.1:12345/devtools/browser/owned
 const messages = { header: 'Site Blocker', deletebtn: 'Delete', blockingmode_header: 'Blocking',
   daily_limit_usage: '7 / 10 min', '@@extension_id': id, '@@ui_locale': 'en', '@@bidi_dir': 'ltr' };
 
-function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = false, isolatedContext = false, foreignSession = false } = {}) {
+function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacketsOnClose = false,
+  loadedBeforeAttach = false, isolatedContext = false, foreignSession = false } = {}) {
   const events = [], commands = [], calls = [], attachments = [];
-  let moduleLoaded = loadedBeforeAttach;
+  let moduleLoaded = loadedBeforeAttach, connections = 0;
   const globals = { location: { href: `${origin}/scripts/service_worker.js` }, chrome: {
     runtime: { id, getManifest: () => ({ default_locale: 'en' }) },
     i18n: { getUILanguage: () => 'en-US', getMessage(key) { calls.push(key); return catalog[key] ?? ''; } }
   } };
   class Socket extends EventTarget {
     constructor(url) {
-      super(); this.closed = false; events.push(['connect', url]);
+      super(); this.closed = false; this.mode = modes?.[connections] ?? mode;
+      this.sessionId = connections++ ? `owned-session-${connections}` : 'owned-session';
+      events.push(['connect', url]);
       queueMicrotask(() => {
-        if (mode === 'open-hang') return;
+        if (this.mode === 'open-hang') return;
         this.dispatchEvent(new Event('open'));
       });
     }
     packet(packet, root = false) { this.dispatchEvent(new MessageEvent('message', {
-      data: JSON.stringify({ ...(!root ? { sessionId: 'owned-session' } : {}), ...packet }) })); }
+      data: JSON.stringify({ ...(!root ? { sessionId: this.sessionId } : {}), ...packet }) })); }
     send(text) {
-      const command = JSON.parse(text); commands.push(command);
+      const mode = this.mode, command = JSON.parse(text); commands.push(command);
       if (command.method === 'Target.attachToTarget') {
         assert.deepEqual(command, { id: 0, method: 'Target.attachToTarget', params: { targetId: 'worker', flatten: true } });
         queueMicrotask(() => {
           if (mode === 'attach-hang') return;
           if (mode === 'attach-error') { this.packet({ id: 0, error: { message: 'Cannot attach' } }, true); return; }
+          this.packet({ method: 'Target.attachedToTarget', params: { sessionId: this.sessionId,
+            targetInfo: { targetId: 'worker', type: 'service_worker', url: `${origin}/scripts/service_worker.js` },
+            waitingForDebugger: false } }, true);
           if (loadedBeforeAttach) this.packet({ method: 'Inspector.workerScriptLoaded' });
-          this.packet({ id: 0, result: { sessionId: 'owned-session' } }, true);
+          this.packet({ id: 0, result: { sessionId: this.sessionId } }, true);
         }); return;
       }
-      assert.equal(command.sessionId, 'owned-session');
+      assert.equal(command.sessionId, this.sessionId);
+      if (mode.startsWith('bootstrap-')) return;
       if (command.method === 'Runtime.enable') {
         queueMicrotask(() => {
           if (mode === 'protocol-error') { this.packet({ id: command.id, error: { message: 'Runtime unavailable' } }); return; }
@@ -59,6 +66,10 @@ function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = fals
           }
           if (mode === 'detached') { this.packet({ method: 'Target.detachedFromTarget', params: { sessionId: 'owned-session' } }, true); return; }
           if (mode === 'hang') return;
+          if (mode === 'delayed-module') {
+            setTimeout(() => { moduleLoaded = true; this.packet({ method: 'Inspector.workerScriptLoaded' }); }, 50);
+            return;
+          }
           moduleLoaded = true;
           this.packet({ method: 'Inspector.workerScriptLoaded' });
         });
@@ -77,18 +88,24 @@ function fixture({ catalog = messages, mode = 'reply', loadedBeforeAttach = fals
         if (mode === 'exception') throw new Error('binding unavailable');
         result = { result: { value: runInNewContext(command.params.expression, scope) } };
       } catch (error) { result = { exceptionDetails: { text: String(error) } }; }
-      const packet = { id: command.id, result, sessionId: mode === 'wrong-session' ? 'unrelated-session' : 'owned-session' };
+      const packet = { id: command.id, result, sessionId: mode === 'wrong-session' ? 'unrelated-session' : this.sessionId };
       queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
         data: mode === 'invalid-json' ? '{' : JSON.stringify(packet)
       })));
     }
     close() {
       if (this.closed) return; this.closed = true;
+      if (this.mode === 'bootstrap-close-hang') return;
+      if (latePacketsOnClose) {
+        this.packet({ method: 'Runtime.executionContextCreated', params: { context: { id: 23 } } });
+        this.packet({ method: 'Inspector.workerScriptLoaded' });
+        this.packet({ id: 1, result: {} }); this.packet({ id: 2, result: {} });
+      }
       queueMicrotask(() => { events.push(['disconnected']); this.dispatchEvent(new Event('close')); });
     }
   }
   const readiness = { waitForInstall: true, installReady: { id: 'options' },
-    timeout: ['hang', 'evaluation-hang', 'open-hang', 'attach-hang', 'wrong-session'].includes(mode) ? 20 : 1000,
+    timeout: timeout ?? (['hang', 'evaluation-hang', 'open-hang', 'attach-hang', 'wrong-session'].includes(mode) ? 20 : 1000),
     targets: [{ id: 'options', type: 'page', url: `${origin}/options/options.html` },
       { id: 'worker', type: 'service_worker', url: `${origin}/scripts/service_worker.js`,
         webSocketDebuggerUrl: 'ws://127.0.0.1:12345/devtools/page/worker' }] };
@@ -198,5 +215,83 @@ for (const mode of ['exception', 'invalid-json', 'close', 'error', 'protocol-err
     if (!shouldEvaluate) assert.deepEqual(f.calls, []);
     assert.equal(f.attachments.length, 0);
     assert.equal(f.events.at(-1)[0], 'disconnected');
+    assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
   });
 }
+
+test('the observed silent attached session is closed before one fresh connection to the same worker', async () => {
+  const f = fixture({ modes: ['bootstrap-hang', 'reply'], timeout: 120 });
+  assert.equal((await observe(f)).id, id);
+  assert.deepEqual(f.events.map(event => event[0]), ['connect', 'disconnected', 'connect', 'disconnected']);
+  assert.ok(f.events.filter(event => event[0] === 'connect').every(event => event[1] === browserWebSocketDebuggerUrl));
+  assert.equal(f.commands.filter(command => command.method === 'Target.attachToTarget').length, 2);
+  assert.ok(f.commands.filter(command => command.method === 'Target.attachToTarget').every(command => command.params.targetId === 'worker'));
+  const evaluations = f.commands.filter(command => command.method === 'Runtime.evaluate');
+  assert.equal(evaluations.length, 1); assert.equal(evaluations[0].sessionId, 'owned-session-2');
+  assert.deepEqual(f.calls, Object.keys(messages));
+  const [transport, catalog] = f.attachments;
+  assert.equal(transport.label, 'native-worker-catalog-transport');
+  assert.equal(transport.snapshot.budgetMs, 120);
+  const [first, second] = transport.snapshot.attempts;
+  assert.equal(first.receivedMessages, 2); assert.equal(first.workerMessages, 0);
+  assert.equal(first.context, null); assert.equal(first.scriptLoaded, false); assert.equal(first.evaluating, false);
+  assert.equal(first.closed, true); assert.equal(second.closed, true);
+  assert.ok(second.timeoutMs < first.timeoutMs); assert.equal(second.replied, true);
+  assert.equal(catalog.label, 'native-worker-i18n-before-cleanup');
+});
+
+test('a recovered channel still rejects an empty native catalog with its real snapshot', async () => {
+  const f = fixture({ modes: ['bootstrap-hang', 'reply'], catalog: {}, timeout: 120 });
+  await assert.rejects(observe(f), /Native i18n binding failed/);
+  assert.equal(f.attachments.length, 2);
+  assert.ok(Object.values(f.attachments.at(-1).snapshot.messages).every(message => message === ''));
+  assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, 1);
+});
+
+test('two silent channels fail within the same setup budget without a third attempt or evaluation', async () => {
+  const f = fixture({ modes: ['bootstrap-hang', 'bootstrap-hang'], timeout: 120 });
+  await assert.rejects(observe(f), error => {
+    const attempts = error.nativeReadiness.attempts;
+    assert.equal(attempts.length, 2); assert.equal(attempts[0].closed, true);
+    assert.ok(attempts[1].timeoutMs < attempts[0].timeoutMs);
+    assert.ok(attempts.every(attempt => attempt.workerMessages === 0 && !attempt.evaluating));
+    return /timed out/.test(error.message);
+  });
+  assert.equal(f.events.filter(event => event[0] === 'connect').length, 2);
+  assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, 0);
+  assert.deepEqual(f.calls, []);
+});
+
+test('a missing first close handshake cannot create overlapping worker observers', async () => {
+  const f = fixture({ modes: ['bootstrap-close-hang', 'reply'], timeout: 120 });
+  await assert.rejects(observe(f), error => {
+    assert.equal(error.nativeReadiness.closed, false);
+    assert.equal(error.nativeReadiness.attempts.length, 1); return true;
+  });
+  assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
+  assert.deepEqual(f.calls, []);
+});
+
+test('late packets from the closing first channel cannot start or satisfy an evaluation', async () => {
+  const f = fixture({ modes: ['bootstrap-hang', 'reply'], latePacketsOnClose: true, timeout: 120 });
+  assert.equal((await observe(f)).id, id);
+  const evaluations = f.commands.filter(command => command.method === 'Runtime.evaluate');
+  assert.equal(evaluations.length, 1); assert.equal(evaluations[0].sessionId, 'owned-session-2');
+  assert.equal(f.attachments[0].snapshot.attempts[0].workerMessages, 0);
+});
+
+test('partial worker progress keeps the original deadline and is never discarded at the bootstrap cutoff', async () => {
+  const f = fixture({ mode: 'delayed-module', timeout: 120 });
+  assert.equal((await observe(f)).id, id);
+  assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
+  assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, 1);
+});
+
+test('a script-loaded replay alone prevents a silent-channel reconnect', async () => {
+  const f = fixture({ mode: 'bootstrap-hang', loadedBeforeAttach: true, timeout: 60 });
+  await assert.rejects(observe(f), error => {
+    assert.equal(error.nativeReadiness.scriptLoaded, true);
+    assert.equal(error.nativeReadiness.attempts.length, 1); return true;
+  });
+  assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
+});

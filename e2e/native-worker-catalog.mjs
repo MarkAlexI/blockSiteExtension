@@ -22,97 +22,152 @@ export async function requireWorkerCatalogBeforeCleanup(endpoint, readiness,
   assert.match(browserUrl.pathname, /^\/devtools\/browser\/[a-zA-Z0-9-]+$/);
   assert.equal(typeof Socket, 'function', 'native worker prerequisite requires Node 22 WebSocket');
 
+  assert.ok(Number.isFinite(readiness.timeout) && readiness.timeout > 0, 'bounded setup time required');
   return requireNativeI18n({ id, testInfo }, { async evaluate() {
-    // A listed worker's direct /devtools/page channel stalled during a native
-    // macOS restart. Attach that exact target through the already discovered
-    // browser endpoint instead; no page, reload or second attempt is involved.
-    const startedAt = Date.now(), socket = new Socket(browserUrl.href);
-    return new Promise((resolve, reject) => {
-      let settled = false, replied = false, value;
-      let opened = false, sessionId = null, receivedMessages = 0;
-      const loadedSessions = new Set(), commandsSent = [];
-      let context = null, scriptLoaded = false, runtimeEnabled = false, resumed = false, evaluating = false;
-      const finish = error => {
-        if (settled) return; settled = true; clearTimeout(timer);
-        if (error) {
-          error.nativeReadiness = { phase: 'worker-catalog', targetId: target.id, url: target.url,
-            context, scriptLoaded, runtimeEnabled, resumed, evaluating, replied,
-            opened, sessionId, commandsSent, receivedMessages,
-            timeoutMs: readiness.timeout, elapsedMs: Date.now() - startedAt };
-          socket.close(); reject(error);
-        } else resolve(value);
-      };
-      const send = (id, method, params = {}, worker = true) => {
-        const command = { id, method, params, ...(worker ? { sessionId } : {}) };
-        commandsSent.push({ id, method, ...(worker ? { sessionId } : {}) });
-        socket.send(JSON.stringify(command));
-      };
-      const evaluate = () => {
-        if (settled || evaluating || !runtimeEnabled || !resumed || !scriptLoaded || !context) return;
-        evaluating = true;
-        send(3, 'Runtime.evaluate', { expression: `(${readNativeI18n.toString()})()`,
-          contextId: context.id, returnByValue: true });
-      };
-      const timer = setTimeout(() => finish(new Error('Native worker catalog prerequisite timed out')),
-        readiness.timeout);
-      socket.addEventListener('error', () => finish(new Error('Native worker catalog transport failed')));
-      socket.addEventListener('close', () => finish(replied ? null : new Error('Native worker catalog transport closed before its reply')));
-      socket.addEventListener('open', () => {
-        if (settled) return;
-        opened = true;
-        send(0, 'Target.attachToTarget', { targetId: target.id, flatten: true }, false);
-      });
-      socket.addEventListener('message', event => {
-        if (settled || replied) return;
-        let packet;
-        try { packet = JSON.parse(event.data); } catch (error) { finish(error); return; }
-        receivedMessages++;
-        if (packet.id === 0 && !packet.sessionId) {
-          if (packet.error || typeof packet.result?.sessionId !== 'string' || !packet.result.sessionId) {
-            finish(new Error(`Native worker attach failed: ${JSON.stringify(packet.error || packet.result)}`)); return;
-          }
-          if (sessionId) { finish(new Error('Native worker attachment replied twice')); return; }
-          sessionId = packet.result.sessionId;
-          scriptLoaded = loadedSessions.has(sessionId); loadedSessions.clear();
-          // Match Chromium 151 / Playwright's worker bootstrap: a V8 context can
-          // precede extension bindings and module imports. The script-loaded
-          // event can precede the attach reply when execution already finished.
-          send(1, 'Runtime.enable'); send(2, 'Runtime.runIfWaitingForDebugger'); return;
-        }
-        if (!sessionId) {
-          if (packet.method === 'Inspector.workerScriptLoaded' && typeof packet.sessionId === 'string')
-            loadedSessions.add(packet.sessionId);
-          return;
-        }
-        if (packet.method === 'Target.detachedFromTarget' && packet.params?.sessionId === sessionId) {
-          finish(new Error('Native worker detached before catalog observation completed')); return;
-        }
-        if (packet.sessionId !== sessionId) return;
-        if (packet.method === 'Runtime.executionContextCreated') {
-          const candidate = packet.params?.context;
-          if (candidate?.auxData?.isDefault === false) return;
-          if (!Number.isInteger(candidate?.id)) { finish(new Error('Native worker supplied no execution context id')); return; }
-          if (context && context.id !== candidate.id) { finish(new Error('Native worker exposed multiple default contexts')); return; }
-          context = { id: candidate.id, uniqueId: candidate.uniqueId, origin: candidate.origin };
-          evaluate(); return;
-        }
-        if ((packet.method === 'Runtime.executionContextDestroyed' && packet.params?.executionContextId === context?.id) ||
-            packet.method === 'Runtime.executionContextsCleared') {
-          finish(new Error('Native worker execution context was destroyed before catalog observation completed')); return;
-        }
-        if (packet.method === 'Inspector.workerScriptLoaded') { scriptLoaded = true; evaluate(); return; }
-        if (![1, 2, 3].includes(packet.id)) return;
-        if (packet.error || packet.result?.exceptionDetails) {
-          finish(new Error(`Native worker catalog evaluation failed: ${JSON.stringify(packet.error || packet.result.exceptionDetails)}`)); return;
-        }
-        if (packet.id === 1) { runtimeEnabled = true; evaluate(); return; }
-        if (packet.id === 2) { resumed = true; evaluate(); return; }
-        if (!packet.result?.result?.value || typeof packet.result.result.value !== 'object') {
-          finish(new Error('Native worker catalog evaluation returned no snapshot')); return;
-        }
-        value = packet.result.result.value; replied = true;
-        socket.close(); // Resolve only after Chrome confirms disconnection.
-      });
-    });
+    const deadline = Date.now() + readiness.timeout, attempts = [];
+    for (let index = 0; index < 2; index++) {
+      const timeout = Math.max(1, deadline - Date.now());
+      try {
+        const observed = await observeCatalogTransport({ browserUrl, target, timeout, Socket,
+          bootstrapTimeout: index === 0 ? 2500 : null });
+        attempts.push(observed.diagnostic);
+        if (attempts.length > 1 && testInfo) await testInfo.attach('native-worker-catalog-transport', {
+          contentType: 'application/json', body: JSON.stringify({ attempts, budgetMs: readiness.timeout })
+        });
+        return observed.value;
+      } catch (error) {
+        attempts.push(error.nativeReadiness);
+        // One read-only reconnect, only after confirmed disconnection and before
+        // any worker reply/evaluation. Keep the original overall setup budget.
+        if (index === 0 && error.retryableBootstrap && error.nativeReadiness?.closed && Date.now() < deadline) continue;
+        if (error.nativeReadiness) error.nativeReadiness.attempts = attempts.map(value => ({ ...value }));
+        throw error;
+      }
+    }
   } }, 'native-worker-i18n-before-cleanup');
+}
+
+// Each attempt observes the same target and never reloads or restarts it.
+async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapTimeout, Socket }) {
+  const startedAt = Date.now(), socket = new Socket(browserUrl.href);
+  return new Promise((resolve, reject) => {
+    let settled = false, replied = false, value;
+    let opened = false, sessionId = null, receivedMessages = 0, workerMessages = 0;
+    let closing = false, closed = false, finalError = null;
+    const loadedSessions = new Set(), commandsSent = [], packets = [];
+    let bootstrapTimer = null;
+    let context = null, scriptLoaded = false, runtimeEnabled = false, resumed = false, evaluating = false;
+    const diagnostic = () => ({ phase: 'worker-catalog', targetId: target.id, url: target.url,
+      context, scriptLoaded, runtimeEnabled, resumed, evaluating, replied,
+      opened, sessionId, commandsSent, receivedMessages, workerMessages, packets, closed,
+      timeoutMs: timeout, elapsedMs: Date.now() - startedAt });
+    const complete = error => {
+      if (settled) return;
+      settled = true; clearTimeout(timer); clearTimeout(bootstrapTimer);
+      if (error) { error.nativeReadiness = { ...diagnostic(), error: error.message }; reject(error); }
+      else resolve({ value, diagnostic: diagnostic() });
+    };
+    const finish = error => {
+      if (settled || closing) return;
+      closing = true; finalError = error;
+      socket.close(); // A replacement transport must wait for this close event.
+    };
+    const send = (id, method, params = {}, worker = true) => {
+      const command = { id, method, params, ...(worker ? { sessionId } : {}) };
+      commandsSent.push({ id, method, ...(worker ? { sessionId } : {}) });
+      socket.send(JSON.stringify(command));
+    };
+    const evaluate = () => {
+      if (settled || evaluating || !runtimeEnabled || !resumed || !scriptLoaded || !context) return;
+      evaluating = true;
+      send(3, 'Runtime.evaluate', { expression: `(${readNativeI18n.toString()})()`,
+        contextId: context.id, returnByValue: true });
+    };
+    const timer = setTimeout(() => {
+      const error = new Error('Native worker catalog prerequisite timed out');
+      if (!closing) { closing = true; socket.close(); }
+      // The shared setup deadline also bounds a missing close handshake.
+      complete(error);
+    }, timeout);
+    const armBootstrapDeadline = () => {
+      if (bootstrapTimeout === null) return;
+      bootstrapTimer = setTimeout(() => {
+        // Only a silent, attached worker channel is replaceable. Partial native
+        // progress, an evaluation, an empty catalog or a protocol error is not.
+        if (settled || closing || !opened || !sessionId || workerMessages ||
+            context || scriptLoaded || evaluating || replied) return;
+        const error = new Error('Native worker catalog bootstrap channel stalled');
+        error.retryableBootstrap = true;
+        finish(error);
+      }, Math.min(bootstrapTimeout, Math.max(1, (startedAt + timeout - Date.now()) / 3)));
+    };
+    socket.addEventListener('error', () => finish(new Error('Native worker catalog transport failed')));
+    socket.addEventListener('close', () => {
+      closed = true;
+      complete(closing ? finalError : new Error('Native worker catalog transport closed before its reply'));
+    });
+    socket.addEventListener('open', () => {
+      if (settled || closing) return;
+      opened = true;
+      send(0, 'Target.attachToTarget', { targetId: target.id, flatten: true }, false);
+    });
+    socket.addEventListener('message', event => {
+      if (settled || closing || replied) return;
+      let packet;
+      try { packet = JSON.parse(event.data); } catch (error) { finish(error); return; }
+      receivedMessages++;
+      if (packets.length < 32) packets.push({
+        ...(typeof packet.id === 'number' ? { id: packet.id } : {}),
+        ...(typeof packet.method === 'string' ? { method: packet.method } : {}),
+        ...(typeof packet.sessionId === 'string' ? { sessionId: packet.sessionId } : {})
+      });
+      if (packet.id === 0 && !packet.sessionId) {
+        if (packet.error || typeof packet.result?.sessionId !== 'string' || !packet.result.sessionId) {
+          finish(new Error(`Native worker attach failed: ${JSON.stringify(packet.error || packet.result)}`)); return;
+        }
+        if (sessionId) { finish(new Error('Native worker attachment replied twice')); return; }
+        sessionId = packet.result.sessionId;
+        scriptLoaded = loadedSessions.has(sessionId); loadedSessions.clear();
+        // Match Chromium 151 / Playwright's worker bootstrap: a V8 context can
+        // precede extension bindings and module imports. The script-loaded
+        // event can precede the attach reply when execution already finished.
+        send(1, 'Runtime.enable'); send(2, 'Runtime.runIfWaitingForDebugger');
+        armBootstrapDeadline(); return;
+      }
+      if (!sessionId) {
+        if (packet.method === 'Inspector.workerScriptLoaded' && typeof packet.sessionId === 'string')
+          loadedSessions.add(packet.sessionId);
+        return;
+      }
+      if (packet.method === 'Target.detachedFromTarget' && packet.params?.sessionId === sessionId) {
+        finish(new Error('Native worker detached before catalog observation completed')); return;
+      }
+      if (packet.sessionId !== sessionId) return;
+      workerMessages++;
+      if (packet.method === 'Runtime.executionContextCreated') {
+        const candidate = packet.params?.context;
+        if (candidate?.auxData?.isDefault === false) return;
+        if (!Number.isInteger(candidate?.id)) { finish(new Error('Native worker supplied no execution context id')); return; }
+        if (context && context.id !== candidate.id) { finish(new Error('Native worker exposed multiple default contexts')); return; }
+        context = { id: candidate.id, uniqueId: candidate.uniqueId, origin: candidate.origin };
+        evaluate(); return;
+      }
+      if ((packet.method === 'Runtime.executionContextDestroyed' && packet.params?.executionContextId === context?.id) ||
+          packet.method === 'Runtime.executionContextsCleared') {
+        finish(new Error('Native worker execution context was destroyed before catalog observation completed')); return;
+      }
+      if (packet.method === 'Inspector.workerScriptLoaded') { scriptLoaded = true; evaluate(); return; }
+      if (![1, 2, 3].includes(packet.id)) return;
+      if (packet.error || packet.result?.exceptionDetails) {
+        finish(new Error(`Native worker catalog evaluation failed: ${JSON.stringify(packet.error || packet.result.exceptionDetails)}`)); return;
+      }
+      if (packet.id === 1) { runtimeEnabled = true; evaluate(); return; }
+      if (packet.id === 2) { resumed = true; evaluate(); return; }
+      if (!packet.result?.result?.value || typeof packet.result.result.value !== 'object') {
+        finish(new Error('Native worker catalog evaluation returned no snapshot')); return;
+      }
+      value = packet.result.result.value; replied = true;
+      finish(null); // Resolve only after Chrome confirms disconnection.
+    });
+  });
 }

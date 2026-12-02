@@ -166,6 +166,26 @@ modifyHeaders, allowAllRequests, Android or suspend/resume. Its own CI is pendin
 The workflow additionally runs 24 existing acceptance scenarios on Apple Silicon
 and Intel macOS. Linux and both Mac jobs must pass the final `e2e` check.
 See [browser setup, coverage and evidence limits](macos-smoke.md).
+
+Run 46856494123 passed all 124 Linux scenarios and Intel macOS 24/24, including
+a real APT mirror fallback. Apple Silicon completed 23/24: the third browser
+launch in Skip/Undo obtained a worker session, but neither `Runtime.enable` nor
+`Runtime.runIfWaitingForDebugger` replied before the setup deadline. The artifact
+records no context, script-loaded event or catalog evaluation. This identifies
+the stalled prerequisite; it does not establish Chromium's internal cause.
+
+The native catalog prerequisite now permits one fresh transport to the same
+worker only when the first attached channel has produced no worker reply or
+event. Its bootstrap cutoff is at most 2.5 seconds, or one third of the remaining
+setup time. The first socket must confirm disconnection before the second opens;
+both use the original setup deadline. A partial native bootstrap keeps its full
+budget. Protocol errors, destroyed contexts, evaluations and empty native bundles
+remain failures. Recovery records both attempts and bounded packet metadata,
+then applies the same native catalog and localized UI checks. No browser/worker
+restart, page reload, dictionary substitution or scenario retry is added.
+The workflow, APT installer, all scenario bodies and production runtime remain
+unchanged. Own Apple Silicon CI acceptance of this transport change is pending.
+
 Run 41931618978 passed 24/24 on Apple Silicon and all four Linux groups. Intel
 completed 23/24: the logout scenario clicked inside the still-opening Pro panel.
 Pro actions now observe full expansion and settled animation before their single
