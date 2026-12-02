@@ -4,7 +4,7 @@
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **123 = 107 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **124 = 108 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
@@ -16,7 +16,7 @@ The pre-cleanup native catalog check attaches only the listed extension worker
 through a flattened session on the owned browser CDP endpoint. It retains the
 module/context/native-i18n barriers and closes that connection before cleanup.
 It does not change scenario retries, deadlines, production code or idle/cold
-observers. macOS arm64 must verify the new transport in its own CI.
+observers. Base4748399 passed both macOS architectures in its own CI.
 
 The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
 The recent source is release commit `a34bc0cc203012a4b18d1740705f87b5e2b69a04`.
@@ -133,8 +133,33 @@ cold-start or lifecycle test. The control document's encoded fragment/token/
 timeOrigin and123417/43991/60000ms budgets stay exact. Fixture rules are removed,
 original rulesets retained and the temporary package deleted. No feedback or
 request-observer permission, fake clock or synthetic network response is used.
-Old104/121/122 remain unchanged. Core runs123 in both engines and Firefox128
-compatibility includes it; macOS smoke remains24. Fresh own headed CI is required.
+Old104/121/122 remain unchanged. Core includes123 in both engines and Firefox128
+compatibility includes it; macOS smoke remains24. Base4748399 has its own green CI.
+
+Scenario124 adds main-frame block/redirect arbitration:10 cases in forward and
+reverse static/dynamic/session install orders. No allow rule masks these cases.
+Every address first succeeds as XHR from an unmatched control document, then a
+native link attempts that same main-frame target. Native request failures and
+zero primary origin hits prove blocks; fresh HTML tokens, timeOrigin, source
+and the exact encoded destination fragment prove redirects.
+
+Every block also has a causal control: remove only its winning manual fixture
+source, follow the same link from a fresh control document, require a redirect
+from one remaining ruleset, then restore the exact native rule state. Firefox
+correlates passive BiDi fetchError with the actual context/URL; NS_ERROR_ABORT
+alone is insufficient. Chromium requires a native main-frame requestfailed
+with ERR_BLOCKED_BY_CLIENT. Firefox's documented session tie is strict;
+Chromium's equal-action/priority tie may select any matching source.
+
+Only a disposable manifest/static resource differs from the ordinary package;
+permissions and worker are unchanged. The owned minute reconcile alarm is
+paused only for manual API fixtures and restored before ordinary Basic and
+exhausted Daily Limit controls. Each snapshot and passive usage write preserves
+123417/43991/60000ms exactly. Earlier123 and its helpers are unchanged.
+Run `npx playwright test dnr-main-frame.spec.mjs` from e2e after native setup.
+The new body belongs to core; macOS smoke stays24 and needs no scope reduction.
+This is warm main-frame API acceptance, not cold startup, other extensions,
+modifyHeaders, allowAllRequests, Android or suspend/resume. Its own CI is pending.
 
 ## macOS smoke CI
 

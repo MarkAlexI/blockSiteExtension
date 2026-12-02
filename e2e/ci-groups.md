@@ -2,11 +2,12 @@
 
 ## Current release target - 5.7.6
 
-Inventory: **117 = 101 core + 13 lifecycle + 1 overdue + 2 upgrade**.
+Inventory: **124 = 108 core + 13 lifecycle + 1 overdue + 2 upgrade**.
 The recent case targets actual 5.6.9 → 5.7.6; the 5.4.14 case is retained.
 URL identity and precedence scenarios 88/89 belong to core. Both macOS smoke
 sets remain 24 scenarios each. Serial execution, zero retries, deadlines and
-the required native matrix gate are unchanged. Earlier inventories follow.
+the required native matrix gate are unchanged. Main-frame DNR scenario124 belongs
+to core; previous123 and its helpers are unchanged. Earlier inventories follow.
 
 Scenario 90 checks rejected Whitelist inputs and aliases, unrelated query text, native blocking, and retained Whitelist Focus path/port behavior.
 
