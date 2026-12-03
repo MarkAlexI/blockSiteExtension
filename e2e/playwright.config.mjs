@@ -17,6 +17,7 @@ export default defineConfig({
   outputDir: process.env.BD_E2E_RESULTS || 'test-results',
   reporter: [
     ['list'],
+    ['./compact-failure-reporter.mjs', { outputFile: process.env.BD_E2E_DIAGNOSTICS || 'failure-diagnostics.json' }],
     ['html', { outputFolder: process.env.BD_E2E_HTML || 'playwright-report', open: 'never' }],
     ['json', { outputFile: process.env.BD_E2E_JSON || 'results.json' }]
   ],

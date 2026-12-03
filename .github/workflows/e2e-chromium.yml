@@ -70,6 +70,18 @@ jobs:
         env:
           BD_E2E_GROUP: ${{ matrix.group }}
         run: xvfb-run -a npm test
+      - name: Upload compact failure diagnostics
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bd-chromium-failure-summary-${{ github.sha }}-${{ matrix.group }}
+          path: |
+            e2e/failure-diagnostics.json
+            e2e/test-results/**/error-context.md
+            dist/*-cws.zip.sha256
+            dist/*-cws.zip.build.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload reports and traces
         if: always()
         uses: actions/upload-artifact@v4

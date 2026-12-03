@@ -2,5 +2,6 @@ node_modules/
 test-results/
 playwright-report/
 results.json
+failure-diagnostics.json
 macos-environment.json
 upgrade-baseline.local.json

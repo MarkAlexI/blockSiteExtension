@@ -89,6 +89,24 @@ serialized navigation producer and acceptance/negative controls. It is not a
 native benchmark. Check the delivery checkpoint for checks actually completed;
 listing, syntax and Node tests cannot supply a missing browser measurement.
 
+## Separate setup failures from scenario acceptance
+
+Chromium run [47065921734](https://github.com/MarkAlexI/blockSiteExtension/actions/runs/47065921734)
+on `dda53a8` passed 111 core bodies but scenario 128 timed out while setting up
+the extension. Its body did not establish a response-stage DNR result. Both
+macOS smoke jobs passed 24 bodies. The 537567994-byte core artifact exceeded the
+available 536870912-byte download limit; the exact pending setup API is unknown.
+
+The compact reporter observes Playwright's real `fixture`, `hook` and `pw:api`
+events. `failure-diagnostics.json` retains pending calls, bounded recent steps
+and step-error snapshots captured before teardown. A separate Linux failure
+summary artifact includes this JSON, error contexts and runtime provenance;
+the standard result JSON, full reports and traces remain available separately.
+`BD_E2E_FAILURE` also exposes the observed step names in the job log. The reporter
+does not change launch paths, deadlines, retries, assertions or gate status.
+Step errors can be intentionally caught by a test: they are observations, not
+proof of the root cause. Native acceptance still requires a successful body.
+
 ## Evidence motivating this measurement
 
 - [Chrome DNR contract](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest): dynamic rules survive browser sessions, so UI readiness does not define enforcement readiness.
