@@ -1,9 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {responseCases,responseUrl,responseBody,sentResponseHeaders,startResponseFixture,fetchResponseCase} from '../e2e/dnr-response-fixture.mjs';
+import {responseCases,responseRules,responseUrl,responseBody,sentResponseHeaders,startResponseFixture,fetchResponseCase} from '../e2e/dnr-response-fixture.mjs';
 import {requireResponseOutcome} from '../e2e/dnr-response-evidence.mjs';
+import {createDnrPriorityRuntime} from '../e2e/dnr-priority-runtime.mjs';
 
 const origin='http://127.0.0.1:12928',chrome=responseCases(origin,'chromium'),firefox=responseCases(origin,'firefox');
+test('all Chromium response sources use indexable response-only header modifications',()=>{
+  for(const source of ['static','dynamic','session']) {
+    const rules=responseRules(chrome,source),late=rules.filter(rule=>rule.action.type==='modifyHeaders');
+    assert.equal(late.length,1);
+    assert.deepEqual(late[0].action,{type:'modifyHeaders',responseHeaders:[{header:'x-bd-response-sentinel',operation:'set',value:'changed'}]});
+    for(const rule of rules)if(rule.condition.responseHeaders?.length||rule.condition.excludedResponseHeaders?.length)
+      assert.equal(rule.action.requestHeaders,undefined,`rule ${rule.id} cannot modify an already sent request`);
+  }
+});
+test('invalid response/request header combinations fail before reading or copying a runtime',async()=>{
+  const original=chrome.find(row=>row.kind==='late-modify'&&row.source==='static').rules.static[0];
+  for(const field of ['responseHeaders','excludedResponseHeaders']) {
+    const rule=structuredClone(original);
+    rule.condition={[field]:[{header:'x-bd-match',values:['yes']}]};
+    rule.action.requestHeaders=[{header:'x-bd-request-sentinel',operation:'set',value:'too-late'}];
+    await assert.rejects(createDnrPriorityRuntime('/nonexistent-response-fixture-source',[rule]),
+      {name:'AssertionError',message:`DNR fixture rule ${rule.id} matches response headers and cannot modify request headers`});
+  }
+});
 test('response-stage definitions keep explicit source ownership and POST-before-response boundaries',()=>{
   assert.equal(chrome.length,30);
   for(const source of ['static','dynamic','session']) {

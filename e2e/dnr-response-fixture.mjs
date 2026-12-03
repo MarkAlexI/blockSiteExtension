@@ -24,8 +24,9 @@ export function responseCases(origin,engine) {
       else {ownerRule=rule(base,{type:'block'},condition);ownerSource=source;rules[source].push(ownerRule);invalidRule=candidate;}
     }else if(kind==='early-block')rules[source].push(rule(base,{type:'block'},condition));
     else if(kind==='late-redirect')rules[source].push(rule(base,{type:'redirect',redirect:{url:`${origin}/h02-response/landing/${key}#landing%2Ffragment`}},late));
+    // Chromium rejects request-header modifications on a response-matching
+    // rule during indexing. The real HTTP probe still checks the sent headers.
     else if(kind==='late-modify')rules[source].push(rule(base,{type:'modifyHeaders',
-      requestHeaders:[{header:'x-bd-request-sentinel',operation:'set',value:'too-late'}],
       responseHeaders:[{header:'x-bd-response-sentinel',operation:'set',value:'changed'}]},late));
     else if(kind==='early-block-late-allow') {
       ownerSource=prioritySources[(prioritySources.indexOf(source)+1)%3];ownerRule=rule(base,{type:'block'},condition,10);

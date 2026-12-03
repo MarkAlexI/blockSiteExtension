@@ -11,6 +11,13 @@ const paths = ['_locales', 'backup', 'blocked.html', 'diagnostics', 'dom', 'feed
   'styles', 'telemetry', 'update', 'utils'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 export async function createDnrPriorityRuntime(source, staticRules) {
+  // Fail before launching Chromium: an invalid unpacked ruleset can prevent
+  // startup from reaching CDP and hide the rule error behind a launch timeout.
+  for (const rule of staticRules) {
+    const matchesResponse = rule.condition.responseHeaders?.length || rule.condition.excludedResponseHeaders?.length;
+    assert.ok(!(matchesResponse && rule.action.type === 'modifyHeaders' && rule.action.requestHeaders != null),
+      `DNR fixture rule ${rule.id} matches response headers and cannot modify request headers`);
+  }
   const directory = await mkdtemp(path.join(tmpdir(), 'bd-h02-runtime-'));
   try {
     for (const name of paths) await cp(path.join(source, name), path.join(directory, name), { recursive: true });
