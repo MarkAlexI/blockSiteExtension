@@ -5,6 +5,7 @@ import { statisticsScenarios } from './statistics-scenarios.mjs';
 import { importScenarios } from './import-scenarios.mjs';
 import { bulkSettingsScenarios } from './bulk-settings-scenarios.mjs';
 import { readFocusActionReadiness } from './focus-action-readiness.mjs';
+import { readRuleDeletionReadiness, isRuleDeletionIdle } from './rule-deletion-readiness.mjs';
 async function poll(read, check, label) {
   const deadline = Date.now() + 15_000;
   let value;
@@ -872,6 +873,7 @@ export const accessibilityScenarios = [{
       await setup(page);
     };
     const page = await e.openOptions(); await ready(page); await mode(page, 'strict');
+    const deletionState = () => page.evaluate(readRuleDeletionReadiness, 592);
     const expectedName = await page.evaluate(() => `${(globalThis.browser || chrome).i18n.getMessage('deletebtn')}: delete-592.bd-e2e.test`);
     await activate(page, selector(592));
     await poll(() => page.evaluate(() => !!document.querySelector('.rule-deletion-row .delete-cancel')), Boolean, 'Strict cancel control');
@@ -885,15 +887,16 @@ export const accessibilityScenarios = [{
     else assert.equal(await (await page.element(selector(592))).getAccessibleName(), expectedName);
     await press(page, 'Enter'); assert.equal(await page.evaluate(() => __bdDeleteWrites.length), 0);
     await press(page, 'Escape');
-    await poll(() => page.evaluate(() => !document.querySelector('.delete-cancel')), Boolean, 'Escape cancellation');
+    await poll(deletionState, isRuleDeletionIdle, 'Escape cancellation and request guard release');
     assert.equal((await e.state()).rules.length, 4);
     await activate(page, selector(592)); await press(page, 'Tab');
     assert.equal(await page.evaluate(() => document.activeElement.classList.contains('delete-cancel')), true);
     await press(page, 'Enter');
     assert.equal(await page.evaluate(() => document.activeElement.matches('[data-rule-id="592"] .delete-btn')), true);
+    await poll(deletionState, isRuleDeletionIdle, 'Cancel button and request guard release');
     await page.evaluate(() => { window.__bdDeleteStarted = performance.now(); });
     await activate(page, selector(592));
-    await poll(() => page.evaluate(() => !!document.querySelector('[data-rule-id="592"] .delete-ready')), Boolean, 'ten-second Strict countdown');
+    await poll(deletionState, value => value.phase === 'ready' && value.seconds === '0', 'ten-second Strict countdown');
     assert.ok(await page.evaluate(() => performance.now() - __bdDeleteStarted) >= 9900, 'the real countdown is not shortened');
     await new Promise(resolve => setTimeout(resolve, 5200));
     assert.equal(await page.evaluate(() => document.activeElement.classList.contains('delete-ready')), true, 'focused confirmation survives inactivity timeout');

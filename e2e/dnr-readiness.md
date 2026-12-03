@@ -107,6 +107,28 @@ does not change launch paths, deadlines, retries, assertions or gate status.
 Step errors can be intentionally caught by a test: they are observations, not
 proof of the root cause. Native acceptance still requires a successful body.
 
+The next run, [47084153352](https://github.com/MarkAlexI/blockSiteExtension/actions/runs/47084153352)
+on `0369778`, made the boundary precise: scenario 128 spent 119951ms inside
+`Launch persistent context` at `fixtures.mjs:263`; it had no context, worker or
+scenario-body result. It now uses `@native-i18n`: the existing bounded native
+process, worker catalog and initial Options-document preparation, with ordinary
+Playwright defaults retained (`noDefaults: false`). The response-stage probes,
+HTTP evidence, DNR acceptance, 120s scenario deadline and retries=0 are unchanged.
+This avoids the observed high-level launch path; it does not identify the
+internal Chromium reason for the stalled process/initial context.
+
+The same run failed scenario 59's Strict-countdown observation. Cancellation can
+remove its controls before the actual Options handler's `finally` releases the
+per-rule request guard. The test now observes the returned idle/aria-enabled
+control before another trusted Enter, and returns timer/focus state on failure.
+The race is reproduced against the real Options method and deletion controller
+in a DOM model; the CI boolean-only countdown failure does not prove it was the
+only cause. The real ten-second wait and later focused-confirmation checks stay.
+
+Compact failures also retain three named native setup JSON attachments, each
+bounded to 64 KiB. Unrelated state, image attachments and attachment paths are
+not read. This keeps owned-process stderr available if native startup fails.
+
 ## Evidence motivating this measurement
 
 - [Chrome DNR contract](https://developer.chrome.com/docs/extensions/reference/api/declarativeNetRequest): dynamic rules survive browser sessions, so UI readiness does not define enforcement readiness.

@@ -116,3 +116,26 @@ test('a diagnostic write error is visible and never replaces the test gate or or
   assert.equal(r.onEnd({status: 'failed'}), undefined);
   assert.ok(f.messages.some(message => message.startsWith('BD_E2E_DIAGNOSTICS_WRITE_FAILED ')));
 });
+
+test('owned native startup evidence survives in the compact report while unrelated attachment bodies remain excluded', t => {
+  const f = fixture(t), {reporter: r, target, result} = f;
+  result.attachments = [
+    {name: 'native-process-startup-failure', contentType: 'application/json', body: Buffer.from(JSON.stringify({pid: 123, stderr: 'owned startup failure'}))},
+    {name: 'final-extension-state', contentType: 'application/json', body: Buffer.from('{"key":"excluded-state-payload"}')},
+    {name: 'screenshot', contentType: 'image/png', body: Buffer.from('excluded-image-bytes')}
+  ];
+  r.onTestBegin(target, result);r.onTestEnd(target, result);r.onEnd({status: 'failed'});
+  assert.deepEqual(f.read().failures[0].nativeEvidence, [{name: 'native-process-startup-failure', value: {pid: 123, stderr: 'owned startup failure'}}]);
+  assert.doesNotMatch(readFileSync(f.outputFile, 'utf8'), /excluded-state-payload|excluded-image-bytes/);
+});
+
+test('native evidence does not read attachment paths or accept oversized and malformed JSON', t => {
+  const f = fixture(t), {reporter: r, target, result} = f;
+  result.attachments = [
+    {name: 'native-process-startup-failure', contentType: 'application/json', path: '/unread/native-evidence.json'},
+    {name: 'native-cdp-setup-failure', contentType: 'application/json', body: Buffer.alloc(65537, 'x')},
+    {name: 'native-pages-before-cdp', contentType: 'application/json', body: Buffer.from('{broken')}
+  ];
+  r.onTestBegin(target, result);r.onTestEnd(target, result);r.onEnd({status: 'failed'});
+  assert.deepEqual(f.read().failures[0].nativeEvidence.map(item => item.omitted), ['no inline JSON', 'JSON exceeds 64 KiB', 'invalid JSON']);
+});
