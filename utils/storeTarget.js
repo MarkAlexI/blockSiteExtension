@@ -1,5 +1,6 @@
 export const STORE_TARGET = 'chrome';
 
+export const CHROME_EXTENSION_ID = 'kfhgdgokgjmdboidlhphajinmgpcmmec';
 export const EDGE_EXTENSION_ID = 'ilmfjlfmilmafofbanphijmbklbmolhi';
 
 const STORE_CONFIG = Object.freeze({
@@ -38,6 +39,14 @@ export function detectStoreTarget({
 
 export function getStoreConfig(options = {}) {
   return STORE_CONFIG[detectStoreTarget(options)];
+}
+
+export function getReviewStoreConfig(options = {}) {
+  const { buildTarget = STORE_TARGET, runtimeId = defaultRuntimeId() } = options;
+  // A CWS installation keeps its review destination when used in Edge.
+  // The explicitly packaged Edge target still takes precedence.
+  if (buildTarget !== 'edge' && runtimeId === CHROME_EXTENSION_ID) return STORE_CONFIG.chrome;
+  return getStoreConfig(options);
 }
 
 export function getStoreProtectedPatterns(options = {}) {

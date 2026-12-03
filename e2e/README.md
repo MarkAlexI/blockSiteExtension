@@ -1,4 +1,4 @@
-# BlockDistraction Chromium E2E **5.7.6**
+# BlockDistraction Chromium E2E **5.7.7**
 
 ## CI setup correction 2026-12-03
 
@@ -152,7 +152,7 @@ module/context/native-i18n barriers and closes that connection before cleanup.
 It does not change scenario retries, deadlines, production code or idle/cold
 observers. Base4748399 passed both macOS architectures in its own CI.
 
-The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.6.
+The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.7.
 The recent source is release commit `a34bc0cc203012a4b18d1740705f87b5e2b69a04`.
 Both cases retain saved budgets, fresh Options readiness, the original Focus
 session deadline and their Stop/completion-sound controls. Existing saved
@@ -208,7 +208,7 @@ This scenario uses no Playwright request routes, which would disable HTTP cache.
 Launch DNS rules map only its owned test hostname to a disposable loopback TLS
 server and deny other DNS names. Trust is scoped to the ephemeral leaf's SPKI;
 the existing route-based fixture and native prefetch fixture keep their coverage.
-The extension version remains 5.7.6 because only tests change. Node fixture/oracle
+The response-stage scenario was introduced in 5.7.6 as a test-only change. Node fixture/oracle
 checks do not establish native Chromium acceptance; this candidate needs fresh CI.
 
 Scenario 121 (`frame-requests.spec.mjs`) records native `webRequest` document

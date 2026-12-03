@@ -254,6 +254,34 @@ function createEligibleFeedbackStorage() {
   };
 }
 
+test('CWS feedback in Edge keeps the installed store name and review destination', async () => {
+  const documentRef = createFeedbackDocument();
+  const { localStorage, syncStorage } = createEligibleFeedbackStorage();
+  const previousChrome = globalThis.chrome;
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const counters = [], opened = [];
+  globalThis.chrome = { runtime: { id: 'kfhgdgokgjmdboidlhphajinmgpcmmec' } };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true,
+    value: { userAgent: 'Mozilla/5.0 Chrome/156.0.0.0 Safari/537.36 Edg/156.0.0.0' } });
+  try {
+    assert.equal(await initFeedbackPrompt({ documentRef, localStorage, syncStorage,
+      tabsApi: { async create(details) { opened.push(details.url); } },
+      now: () => Date.parse('2026-08-11T08:00:00Z'),
+      recordCounter: name => counters.push(name)
+    }), true);
+    assert.equal(documentRef.elements['feedback-store-label'].textContent, 'Chrome Web Store');
+    await documentRef.elements['feedback-review-btn'].emit('click');
+    assert.deepEqual(opened, ['https://chromewebstore.google.com/detail/kfhgdgokgjmdboidlhphajinmgpcmmec/reviews']);
+    assert.deepEqual(counters, ['feedback_prompt_shown', 'feedback_review_clicked']);
+    assert.equal(localStorage.data[FEEDBACK_STATE_KEY].completed, true);
+    assert.equal(localStorage.data[FEEDBACK_STATE_KEY].lastAction, 'review');
+  } finally {
+    globalThis.chrome = previousChrome;
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  }
+});
+
 test('feedback prompt reports display and review click counters at the actual UI actions', async () => {
   const documentRef = createFeedbackDocument();
   const { localStorage, syncStorage } = createEligibleFeedbackStorage();

@@ -51,7 +51,7 @@ async function launch(tags, {failPersistent = false} = {}) {
   const C = vm.runInNewContext(body + '\nExtensionHarness;', dependencies);
   const e = Object.create(C.prototype);
   Object.assign(e, {extensionPath: '/owned/response-runtime', profile: '/owned/test-profile', installed: false,
-    manifest: {version: '5.7.6'}, testInfo: {tags, project: {use: {headless: false}}, annotations: [],
+    manifest: {version: '5.7.7'}, testInfo: {tags, project: {use: {headless: false}}, annotations: [],
       async attach() {}}, async configureContext() { calls.push({type: 'context configuration'}); }});
   await e.launch();
   return {calls, harness: e};

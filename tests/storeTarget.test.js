@@ -5,9 +5,11 @@ import { isBlockedURL } from '../scripts/isBlockedURL.js';
 import { createExtensionApi, withExtensionEnvironment } from './helpers/extensionTestHarness.js';
 import {
   STORE_TARGET,
+  CHROME_EXTENSION_ID,
   EDGE_EXTENSION_ID,
   detectStoreTarget,
   getStoreConfig,
+  getReviewStoreConfig,
   getStoreProtectedPatterns
 } from '../utils/storeTarget.js';
 
@@ -152,6 +154,30 @@ test('store config returns the correct review destinations', () => {
   assert.match(chrome.reviewUrl, /chromewebstore\.google\.com/);
   assert.equal(edge.name, 'Microsoft Edge Add-ons');
   assert.match(edge.reviewUrl, /microsoftedge\.microsoft\.com/);
+});
+
+test('review routing keeps published CWS installations in CWS across Edge browsers', () => {
+  for (const edgeUserAgent of ['Edg/156.0.0.0', 'EdgA/156.0.0.0']) {
+    const context = { buildTarget: 'chrome', runtimeId: CHROME_EXTENSION_ID, userAgent: edgeUserAgent };
+    assert.equal(getReviewStoreConfig(context).name, 'Chrome Web Store');
+    assert.equal(getReviewStoreConfig(context).reviewUrl,
+      'https://chromewebstore.google.com/detail/kfhgdgokgjmdboidlhphajinmgpcmmec/reviews');
+    assert.equal(getStoreConfig(context).target, 'edge', 'Edge browser behavior stays independently detected');
+    assert.equal(getStoreProtectedPatterns(context).some(pattern => pattern.test('https://www.bing.com/')), true);
+  }
+});
+
+test('review routing honors the Edge package and published Edge ID before browser fallback', () => {
+  for (const context of [
+    { buildTarget: 'edge', runtimeId: CHROME_EXTENSION_ID, userAgent: 'Chrome/156.0.0.0' },
+    { buildTarget: 'chrome', runtimeId: EDGE_EXTENSION_ID, userAgent: 'Chrome/156.0.0.0' },
+    { buildTarget: 'chrome', runtimeId: 'unpacked-id', userAgent: 'EdgA/156.0.0.0' }
+  ]) {
+    const store = getReviewStoreConfig(context);
+    assert.equal(store.name, 'Microsoft Edge Add-ons');
+    assert.equal(store.reviewUrl, 'https://microsoftedge.microsoft.com/addons/detail/ilmfjlfmilmafofbanphijmbklbmolhi');
+  }
+  assert.equal(getReviewStoreConfig({ buildTarget: 'chrome', runtimeId: 'unpacked-id', userAgent: 'Chrome/156.0.0.0' }).target, 'chrome');
 });
 
 test('Microsoft and Bing restrictions are Edge-only', () => {

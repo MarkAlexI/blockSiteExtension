@@ -1,7 +1,7 @@
 import { keepDialogFocus, restoreDialogFocus } from '../dom/dialogFocus.js';
 import { t } from '../scripts/t.js';
 import { SUPPORT_LINK } from '../utils/constants.js';
-import { getStoreConfig } from '../utils/storeTarget.js';
+import { getReviewStoreConfig } from '../utils/storeTarget.js';
 import { recordTelemetryCounter } from '../telemetry/telemetryCounterReporter.js';
 
 const feedbackPrompts = new WeakSet();
@@ -122,7 +122,7 @@ export function createFeedbackPromptController({
   syncStorage,
   tabsApi,
   now = () => Date.now(),
-  getStore = () => getStoreConfig(),
+  getStore = () => getReviewStoreConfig(),
   supportUrl = SUPPORT_LINK
 }) {
   async function evaluate() {
@@ -192,7 +192,7 @@ export async function initFeedbackPrompt({
   syncStorage = globalThis.chrome?.storage?.sync,
   tabsApi = globalThis.chrome?.tabs,
   now = () => Date.now(),
-  getStore = () => getStoreConfig(),
+  getStore = () => getReviewStoreConfig(),
   recordCounter = recordTelemetryCounter
 } = {}) {
   const dialog = documentRef?.getElementById('feedback-dialog');
