@@ -31,7 +31,9 @@ export async function prepareNativePages(endpoint, {
   if (waitForInstall && (typeof installTitle !== 'string' || !installTitle.trim() || installTitle === 'header')) {
     throw new Error('Native Chromium install readiness requires the installed English header message');
   }
-  const deadline = now() + timeout;
+  const setupStartedAt = now();
+  let deadline = setupStartedAt + timeout, documentStartedAt = setupStartedAt;
+  const preparationPhases = [];
   const targetDiscovery = { attempts: 0, transientFailures: [] };
   const readTargets = async () => {
     let lastError;
@@ -70,6 +72,20 @@ export async function prepareNativePages(endpoint, {
       targets = await readTargets();
     }
     await beforeInstallReady({ targets, waitForInstall, timeout: Math.max(1, deadline - now()) });
+    const confirmedAt = now();
+    if (confirmedAt >= deadline) {
+      const error = new Error('Native Chromium worker catalog exceeded its setup phase deadline');
+      error.nativeReadiness = { phase: 'worker-catalog', budgetMs: timeout,
+        elapsedMs: confirmedAt - setupStartedAt, preparationPhases };
+      throw error;
+    }
+    preparationPhases.push({ phase: 'worker-catalog', budgetMs: timeout, elapsedMs: confirmedAt - setupStartedAt });
+    // A real worker catalog and a localized Options document are independent
+    // prerequisites. Start the document's bounded phase only after the worker
+    // has passed; read-only polls never renew either deadline. No relaunch or
+    // page reload can substitute for either completion signal.
+    documentStartedAt = confirmedAt;
+    deadline = confirmedAt + timeout;
     targets = await readTargets();
   }
   while (waitForInstall) {
@@ -81,11 +97,15 @@ export async function prepareNativePages(endpoint, {
     const target = pages.find(page => page.title === installTitle) || pages[0];
     if (target?.title === installTitle) {
       installReady = { id: target.id, title: target.title, expectedTitle: installTitle };
+      preparationPhases.push({ phase: 'install-document', budgetMs: timeout, elapsedMs: now() - documentStartedAt });
       break;
     }
     if (now() >= deadline) {
       const reason = target ? 'install localization not completed' : 'install page not observed';
-      throw new Error(`Native Chromium ${reason}: ${JSON.stringify(targets)}`);
+      const error = new Error(`Native Chromium ${reason}: ${JSON.stringify(targets)}`);
+      error.nativeReadiness = { phase: 'install-document', budgetMs: timeout,
+        elapsedMs: now() - documentStartedAt, preparationPhases };
+      throw error;
     }
     await sleep(Math.min(100, Math.max(0, deadline - now())));
     // Let the existing install/localization assertion report its own deadline.
@@ -131,7 +151,7 @@ export async function prepareNativePages(endpoint, {
   if (!targets.some(target => target.type === 'page' && target.id === keeper.id && target.url === 'about:blank')) {
     throw new Error('Native Chromium page cleanup lost the last blank browser tab');
   }
-  return { installObserved, installReady, keeper, closedTargets, remainingTargets: targets, targetDiscovery };
+  return { installObserved, installReady, keeper, closedTargets, remainingTargets: targets, targetDiscovery, preparationPhases };
 }
 
 export function nativeChromiumArgs({ profile, port, headless, args = [], activityLog = false, restoreSession = false }) {

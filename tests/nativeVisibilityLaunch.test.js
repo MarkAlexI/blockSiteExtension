@@ -274,3 +274,74 @@ test('native session restoration relaunches the owned profile without a replacem
   assert.equal(args.includes('about:blank'), false);
   assert.equal(args.find(arg => arg.startsWith('--user-data-dir=')), '--user-data-dir=/tmp/isolated profile');
 });
+
+test('a confirmed worker catalog does not consume the install document localization phase', async t => {
+  const loading = { ...options, title: 'Options page for BlockDistraction' };
+  const api = await devtools(t, [blank, worker, loading]);
+  let elapsed = 0, prerequisites = 0;
+  const result = await prepareNativePages(api.endpoint, {
+    waitForInstall: true, installTitle, timeout: 15000,
+    now: () => elapsed, sleep: async ms => { elapsed += ms; },
+    async discoverTargets() {
+      if (elapsed >= 16000 && api.targets.has(options.id)) api.targets.set(options.id, options);
+      return api.discoverTargets();
+    },
+    async beforeInstallReady(readiness) {
+      prerequisites++;
+      assert.equal(readiness.timeout, 15000);
+      elapsed = 14500; // Native target discovery/catalog progress, not a new browser or worker.
+    }
+  });
+  assert.equal(prerequisites, 1);
+  assert.equal(elapsed, 16000);
+  assert.deepEqual(result.installReady, { id: options.id, title: installTitle, expectedTitle: installTitle });
+  assert.deepEqual(result.preparationPhases.map(row => [row.phase, row.elapsedMs]),
+    [['worker-catalog', 14500], ['install-document', 1500]]);
+  assert.equal(api.requests.filter(row => row.url === '/json/new?about:blank').length, 1);
+  assert.deepEqual(result.remainingTargets, [worker, keeper]);
+});
+
+test('an expired worker prerequisite cannot renew setup or close any page', async t => {
+  const api = await devtools(t, [blank, worker, options]);
+  let elapsed = 0;
+  await assert.rejects(prepareNativePages(api.endpoint, {
+    waitForInstall: true, installTitle, timeout: 15000,
+    now: () => elapsed, discoverTargets: api.discoverTargets,
+    beforeInstallReady: async () => { elapsed = 15000; }
+  }), error => {
+    assert.equal(error.nativeReadiness.phase, 'worker-catalog');
+    assert.equal(error.nativeReadiness.budgetMs, 15000);
+    return true;
+  });
+  assert.ok(api.requests.every(row => row.url === '/json/list'));
+  assert.deepEqual([...api.targets.values()], [blank, worker, options]);
+});
+
+test('a pending install document receives one bounded phase after worker confirmation', async t => {
+  const loading = { ...options, title: 'Options page for BlockDistraction' };
+  const api = await devtools(t, [blank, worker, loading]);
+  let elapsed = 0, prerequisites = 0;
+  await assert.rejects(prepareNativePages(api.endpoint, {
+    waitForInstall: true, installTitle, timeout: 15000,
+    now: () => elapsed, sleep: async ms => { elapsed += ms; }, discoverTargets: api.discoverTargets,
+    beforeInstallReady: async () => { prerequisites++; elapsed = 14500; }
+  }), /install localization not completed/);
+  assert.equal(elapsed, 29500, 'HTTP polling must not keep renewing the document deadline');
+  assert.equal(prerequisites, 1);
+  assert.ok(api.requests.every(row => row.url === '/json/list'));
+  assert.deepEqual([...api.targets.values()], [blank, worker, loading]);
+});
+
+test('a confirmed worker catalog cannot hide a literal translation key in Options', async t => {
+  const untranslated = { ...options, title: 'header' };
+  const api = await devtools(t, [blank, worker, untranslated]);
+  let elapsed = 0;
+  await assert.rejects(prepareNativePages(api.endpoint, {
+    waitForInstall: true, installTitle, timeout: 15000,
+    now: () => elapsed, discoverTargets: api.discoverTargets,
+    beforeInstallReady: async () => { elapsed = 14500; }
+  }), /install localization failed before page cleanup/);
+  assert.equal(elapsed, 14500);
+  assert.ok(api.requests.every(row => row.url === '/json/list'));
+  assert.deepEqual([...api.targets.values()], [blank, worker, untranslated]);
+});

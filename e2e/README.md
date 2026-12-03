@@ -1,5 +1,22 @@
 # BlockDistraction Chromium E2E **5.7.6**
 
+## CI setup correction 2026-12-03
+
+Scenario 128 uses the ordinary installed Chromium/Playwright launch. Its exact
+Daily Limit budgets are inactive invariants; it does not measure tab focus or
+foreground elapsed time. Only `@native-dnr-response` selects its disposable
+static ruleset and owned HTTP fixture. All DNR/POST/header/readback/cleanup
+assertions remain unchanged. Native visibility and cold/startup scenarios keep
+their dedicated launch paths.
+
+The native install prerequisite has two bounded phases: up to 15 seconds for
+target discovery and the real worker catalog, then up to 15 seconds for the
+real localized Options document and page cleanup. A failed or expired worker
+cannot start the second phase. Polling cannot renew either deadline. The native
+process CDP startup deadline, scenario timeouts, retries=0 and strict macOS gate
+remain unchanged. Phase timings are attached to successful preparation and
+document-timeout diagnostics. Own full CI acceptance remains required.
+
 ## Response header conditions scenario 128
 
 RuleCondition.responseHeaders is distinct from RuleAction.responseHeaders.
