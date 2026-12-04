@@ -372,7 +372,33 @@ remain failures. Recovery records both attempts and bounded packet metadata,
 then applies the same native catalog and localized UI checks. No browser/worker
 restart, page reload, dictionary substitution or scenario retry is added.
 The workflow, APT installer, all scenario bodies and production runtime remain
-unchanged. Own Apple Silicon CI acceptance of this transport change is pending.
+unchanged.
+
+Run [47312173808](https://github.com/MarkAlexI/blockSiteExtension/actions/runs/47312173808)
+on `54916eb` confirms that this reconnect did not resolve every silent channel:
+Apple Silicon passed 23/24, then scenario 25 timed out during its active-Focus
+restart. Both attachments to the same exposed worker returned a session ID;
+neither delivered a Runtime reply, execution context or script-loaded event.
+Intel passed 24/24 and all Linux groups passed, including core 114/114 and
+scenarios 129/130. This is not a recurrence of the scenario 130 URL typemap bug.
+
+The catalog observer now records three bounded, read-only protocol probes on
+each existing attachment. `Browser.getVersion` observes the browser root,
+`Schema.getDomains` observes a browser-side handler on that worker session, and
+`Target.getTargetInfo` observes whether the same target remains registered.
+Chromium implements the worker's Schema handler before attaching its renderer;
+a Schema reply therefore cannot prove that the worker runtime is ready.
+See the pinned [worker handlers](https://chromium.googlesource.com/chromium/src/+/782af9cb30a53f54487e5d2e44738645a8ec457c/content/browser/devtools/service_worker_devtools_agent_host.cc)
+and [renderer channel](https://chromium.googlesource.com/chromium/src/+/782af9cb30a53f54487e5d2e44738645a8ec457c/content/browser/devtools/devtools_renderer_channel.cc).
+
+Probe replies and errors are diagnostic only: they cannot satisfy the native
+catalog gate or count as renderer bootstrap progress. Missing or malformed probe
+replies remain visible in the original failure snapshot. No probe starts or
+restarts a worker, attaches a page, reloads a document, changes a deadline or
+adds a third attempt. The existing native context/module/catalog assertions and
+the 24/24 macOS gate remain required. Only bounded version/domain/owned-target
+metadata is kept. This change improves diagnosis; it is not a verified fix for
+the Apple Silicon timeout. The next own CI run is still required.
 
 Run 41931618978 passed 24/24 on Apple Silicon and all four Linux groups. Intel
 completed 23/24: the logout scenario clicked inside the still-opening Pro panel.

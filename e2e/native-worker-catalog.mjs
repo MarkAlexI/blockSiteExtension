@@ -55,11 +55,13 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
     let opened = false, sessionId = null, receivedMessages = 0, workerMessages = 0;
     let closing = false, closed = false, finalError = null;
     const loadedSessions = new Set(), commandsSent = [], packets = [];
+    const probes = Object.fromEntries(['browserVersion', 'workerSchema', 'workerTarget']
+      .map(name => [name, { state: 'pending' }]));
     let bootstrapTimer = null;
     let context = null, scriptLoaded = false, runtimeEnabled = false, resumed = false, evaluating = false;
     const diagnostic = () => ({ phase: 'worker-catalog', targetId: target.id, url: target.url,
       context, scriptLoaded, runtimeEnabled, resumed, evaluating, replied,
-      opened, sessionId, commandsSent, receivedMessages, workerMessages, packets, closed,
+      opened, sessionId, commandsSent, receivedMessages, workerMessages, packets, probes, closed,
       timeoutMs: timeout, elapsedMs: Date.now() - startedAt });
     const complete = error => {
       if (settled) return;
@@ -132,6 +134,12 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
         // precede extension bindings and module imports. The script-loaded
         // event can precede the attach reply when execution already finished.
         send(1, 'Runtime.enable'); send(2, 'Runtime.runIfWaitingForDebugger');
+        // These browser-side reads distinguish a live root/child CDP route
+        // from an unresponsive renderer. Their replies never satisfy readiness
+        // or count as worker bootstrap progress for the existing retry guard.
+        send(4, 'Browser.getVersion', {}, false);
+        send(5, 'Schema.getDomains');
+        send(6, 'Target.getTargetInfo', { targetId: target.id }, false);
         armBootstrapDeadline(); return;
       }
       if (!sessionId) {
@@ -141,6 +149,16 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
       }
       if (packet.method === 'Target.detachedFromTarget' && packet.params?.sessionId === sessionId) {
         finish(new Error('Native worker detached before catalog observation completed')); return;
+      }
+      const probeName = { 4: 'browserVersion', 5: 'workerSchema', 6: 'workerTarget' }[packet.id];
+      if (probeName) {
+        if (packet.id === 5 ? packet.sessionId !== sessionId : !!packet.sessionId) return;
+        if (probes[probeName].state !== 'pending') return;
+        const value = readProbeValue(probeName, packet.result, target);
+        probes[probeName] = packet.error ? { state: 'error',
+          error: String(packet.error.message || 'CDP probe failed').slice(0, 500) } :
+          value === null ? { state: 'malformed' } : { state: 'replied', value };
+        return;
       }
       if (packet.sessionId !== sessionId) return;
       workerMessages++;
@@ -170,4 +188,23 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
       finish(null); // Resolve only after Chrome confirms disconnection.
     });
   });
+}
+
+// Retain only bounded protocol metadata, not complete browser responses.
+function readProbeValue(name, result, target) {
+  const text = value => typeof value === 'string' && value.length <= 500;
+  if (name === 'browserVersion') {
+    const { product, revision, protocolVersion } = result || {};
+    return [product, revision, protocolVersion].every(text) ? { product, revision, protocolVersion } : null;
+  }
+  if (name === 'workerSchema') {
+    const domains = result?.domains;
+    if (!Array.isArray(domains) || domains.length > 32 ||
+        !domains.every(domain => domain && text(domain.name) && text(domain.version))) return null;
+    return domains.map(({ name, version }) => ({ name, version }));
+  }
+  const info = result?.targetInfo;
+  if (info?.targetId !== target.id || info?.url !== target.url || info?.type !== 'service_worker' ||
+      typeof info.attached !== 'boolean') return null;
+  return { targetId: info.targetId, type: info.type, url: info.url, attached: info.attached };
 }

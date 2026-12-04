@@ -10,7 +10,7 @@ const messages = { header: 'Site Blocker', deletebtn: 'Delete', blockingmode_hea
   daily_limit_usage: '7 / 10 min', '@@extension_id': id, '@@ui_locale': 'en', '@@bidi_dir': 'ltr' };
 
 function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacketsOnClose = false,
-  loadedBeforeAttach = false, isolatedContext = false, foreignSession = false } = {}) {
+  loadedBeforeAttach = false, isolatedContext = false, foreignSession = false, probes = 'reply' } = {}) {
   const events = [], commands = [], calls = [], attachments = [];
   let moduleLoaded = loadedBeforeAttach, connections = 0;
   const globals = { location: { href: `${origin}/scripts/service_worker.js` }, chrome: {
@@ -31,6 +31,21 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
       data: JSON.stringify({ ...(!root ? { sessionId: this.sessionId } : {}), ...packet }) })); }
     send(text) {
       const mode = this.mode, command = JSON.parse(text); commands.push(command);
+      if (['Browser.getVersion', 'Schema.getDomains', 'Target.getTargetInfo'].includes(command.method)) {
+        const worker = command.method === 'Schema.getDomains';
+        assert.equal(command.sessionId, worker ? this.sessionId : undefined);
+        assert.deepEqual(command.params, command.method === 'Target.getTargetInfo' ? { targetId: 'worker' } : {});
+        if (probes === 'silent' || (probes === 'root-only' && worker) || (probes === 'session-only' && !worker)) return;
+        const result = probes === 'malformed' ? {} : command.method === 'Browser.getVersion' ?
+          { product: 'Chrome/151.0.0.0', revision: '@pinned', protocolVersion: '1.3', userAgent: 'omit' } :
+          worker ? { domains: [{ name: 'Runtime', version: '1.3' }], extra: 'omit' } :
+          { targetInfo: { targetId: 'worker', type: 'service_worker', url: `${origin}/scripts/service_worker.js`,
+            attached: true, title: 'omit', browserContextId: 'omit' } };
+        const packet = { id: command.id, ...(probes === 'errors' ? { error: { message: 'probe unsupported' } } : { result }) };
+        if (probes === 'wrong-session') packet.sessionId = 'unrelated-session';
+        queueMicrotask(() => this.packet(packet, !worker));
+        return;
+      }
       if (command.method === 'Target.attachToTarget') {
         assert.deepEqual(command, { id: 0, method: 'Target.attachToTarget', params: { targetId: 'worker', flatten: true } });
         queueMicrotask(() => {
@@ -123,7 +138,7 @@ test('native catalog waits for module evaluation and targets its real context be
   const snapshot = await observe(f);
   assert.equal(snapshot.predefinedMessages['@@extension_id'], id);
   assert.equal(snapshot.messages.daily_limit_usage, '7 / 10 min');
-  assert.deepEqual(f.commands.map(command => command.method),
+  assert.deepEqual(f.commands.filter(command => command.id < 4).map(command => command.method),
     ['Target.attachToTarget', 'Runtime.enable', 'Runtime.runIfWaitingForDebugger', 'Runtime.evaluate']);
   assert.deepEqual(f.events[0], ['connect', browserWebSocketDebuggerUrl]);
   assert.equal(f.commands.at(-1).params.contextId, 23);
@@ -233,7 +248,7 @@ test('the observed silent attached session is closed before one fresh connection
   assert.equal(transport.label, 'native-worker-catalog-transport');
   assert.equal(transport.snapshot.budgetMs, 120);
   const [first, second] = transport.snapshot.attempts;
-  assert.equal(first.receivedMessages, 2); assert.equal(first.workerMessages, 0);
+  assert.equal(first.receivedMessages, 5); assert.equal(first.workerMessages, 0);
   assert.equal(first.context, null); assert.equal(first.scriptLoaded, false); assert.equal(first.evaluating, false);
   assert.equal(first.closed, true); assert.equal(second.closed, true);
   assert.ok(second.timeoutMs < first.timeoutMs); assert.equal(second.replied, true);
@@ -294,4 +309,45 @@ test('a script-loaded replay alone prevents a silent-channel reconnect', async (
     assert.equal(error.nativeReadiness.attempts.length, 1); return true;
   });
   assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
+});
+
+for (const probes of ['reply', 'root-only', 'session-only', 'silent', 'errors', 'malformed', 'wrong-session']) {
+  test(`read-only CDP probes diagnose a silent worker without satisfying readiness (${probes})`, async () => {
+    const f = fixture({ modes: ['bootstrap-hang', 'bootstrap-hang'], probes, timeout: 120 });
+    await assert.rejects(observe(f), error => {
+      const attempts = error.nativeReadiness.attempts;
+      assert.equal(attempts.length, 2);
+      for (const attempt of attempts) {
+        const expected = name => probes === 'errors' ? 'error' : probes === 'malformed' ? 'malformed' :
+          probes === 'silent' || probes === 'wrong-session' ||
+          (probes === 'root-only' && name === 'workerSchema') ||
+          (probes === 'session-only' && name !== 'workerSchema') ? 'pending' : 'replied';
+        for (const name of ['browserVersion', 'workerSchema', 'workerTarget'])
+          assert.equal(attempt.probes[name].state, expected(name), name);
+        assert.equal(attempt.workerMessages, 0, 'browser-side probe replies are not renderer bootstrap progress');
+        assert.equal(attempt.context, null); assert.equal(attempt.evaluating, false);
+      }
+      if (probes === 'reply') {
+        const p = attempts[0].probes;
+        assert.deepEqual(p.browserVersion.value,
+          { product: 'Chrome/151.0.0.0', revision: '@pinned', protocolVersion: '1.3' });
+        assert.deepEqual(p.workerSchema.value, [{ name: 'Runtime', version: '1.3' }]);
+        assert.deepEqual(p.workerTarget.value, { targetId: 'worker', type: 'service_worker',
+          url: `${origin}/scripts/service_worker.js`, attached: true });
+      }
+      return /timed out/.test(error.message);
+    });
+    assert.equal(f.events.filter(event => event[0] === 'connect').length, 2);
+    assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, 0);
+    assert.deepEqual(f.calls, []);
+    assert.ok(f.commands.every(command => ['Target.attachToTarget', 'Runtime.enable',
+      'Runtime.runIfWaitingForDebugger', 'Browser.getVersion', 'Schema.getDomains', 'Target.getTargetInfo'].includes(command.method)));
+  });
+}
+
+test('probe errors cannot replace or hide a real empty catalog failure', async () => {
+  const f = fixture({ catalog: {}, probes: 'errors' });
+  await assert.rejects(observe(f), /Native i18n binding failed/);
+  assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
+  assert.ok(Object.values(f.attachments[0].snapshot.messages).every(message => message === ''));
 });
