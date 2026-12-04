@@ -25,6 +25,12 @@ native hosted acceptance; a pre-CDP environment failure is not a scenario pass.
 
 ## Cross-process frame request scenario 130
 
+The WebUI bindings map url.mojom.Url through url_converter.ts to a plain string.
+Read lastCommittedUrl, siteUrl and processLockUrl directly; the underlying Mojo
+struct's .url member is not the generated WebUI JavaScript shape. The collector
+and its oracle tests enforce that same contract, including exact fragments,
+missing/ambiguous document rejection and native receiver cleanup.
+
 Chromium 130 reuses the six 121 document/control cases on 127.0.0.1/.2/.3.
 The read-only process-internals WebUI supplies raw active FrameInfo trees,
 RenderProcessHost IDs, routing IDs and site locks. Separate ports or requested

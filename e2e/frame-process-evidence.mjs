@@ -3,12 +3,16 @@ import { requireFrameRequestEvidence } from './frame-request-evidence.mjs';
 
 // Read-only browser WebUI data, independent of extension frame IDs and DOM.
 // processId is a native RenderProcessHost ID, not an operating-system PID.
-export async function readNativeFrameProcesses(url) {
+export async function readNativeFrameProcesses(url, connect = async () => {
   const { ProcessInternalsHandler } = await import('chrome://process-internals/process_internals.mojom-webui.js');
-  const remote = ProcessInternalsHandler.getRemote();
+  return ProcessInternalsHandler.getRemote();
+}) {
+  const remote = await connect();
   try {
     const { infos } = await remote.getAllWebContentsInfo();
-    const matches = infos.filter(info => info.rootFrame.lastCommittedUrl?.url === url);
+    // url/mojom/BUILD.gn maps url.mojom.Url through UrlConverter to string
+    // in WebUI bindings, even though its underlying Mojo struct has .url.
+    const matches = infos.filter(info => info.rootFrame.lastCommittedUrl === url);
     if (matches.length !== 1) throw new Error(`Expected one owned native frame tree: ${matches.length}`);
     const { mode } = await remote.getIsolationMode();
     return { processIdKind: 'RenderProcessHost.GetDeprecatedID', isolationMode: mode, root: matches[0].rootFrame };
@@ -22,7 +26,7 @@ export function requireIsolatedFrameTree(tree, snapshot) {
   assert.equal(frames.length, snapshot.frames.length);
   assert.equal(new Set(frames.map(frame => frame.processId)).size, frames.length,
     'each cross-site document must actually run in a separate RenderProcessHost');
-  const byUrl = new Map(frames.map(frame => [frame.lastCommittedUrl?.url, frame]));
+  const byUrl = new Map(frames.map(frame => [frame.lastCommittedUrl, frame]));
   assert.equal(byUrl.size, frames.length);
   for (const frame of snapshot.frames) {
     const native = byUrl.get(frame.url);
@@ -31,12 +35,13 @@ export function requireIsolatedFrameTree(tree, snapshot) {
     for (const key of ['processId', 'routingId']) assert.ok(Number.isSafeInteger(native[key]) && native[key] > 0, key);
     assert.equal(native.siteInstance.locked, true, 'native renderer process is locked to its site');
     const site = native.siteInstance.processLockUrl || native.siteInstance.siteUrl;
-    assert.equal(new URL(site.url).hostname, new URL(frame.url).hostname);
-    assert.deepEqual(native.subframes.map(child => child.lastCommittedUrl.url).sort(), [...frame.children].sort(),
+    assert.equal(typeof site, 'string', 'WebUI site URLs use the same string typemap');
+    assert.equal(new URL(site).hostname, new URL(frame.url).hostname);
+    assert.deepEqual(native.subframes.map(child => child.lastCommittedUrl).sort(), [...frame.children].sort(),
       'native process tree agrees with independent DOM nesting');
     if (frame.top) assert.equal(native, tree.root);
     for (const child of native.subframes) {
-      assert.notEqual(new URL(child.lastCommittedUrl.url).hostname, new URL(frame.url).hostname);
+      assert.notEqual(new URL(child.lastCommittedUrl).hostname, new URL(frame.url).hostname);
     }
   }
 }
