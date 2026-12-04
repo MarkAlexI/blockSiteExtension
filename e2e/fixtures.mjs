@@ -129,7 +129,7 @@ export class ExtensionHarness {
     this.installed = false;
   }
 
-  async launch({ timezone = this.timezone, restoreSession = false } = {}) {
+  async launch({ timezone = this.timezone, restoreSession = false, beforeExtensionProbe = null } = {}) {
     if (restoreSession && (!this.installed || !this.testInfo.tags.includes('@native-visibility') ||
         this.testInfo.project.use.headless !== false)) {
       throw new Error('Session restoration requires an installed, headed native profile');
@@ -215,6 +215,7 @@ export class ExtensionHarness {
               if (this.nativeInstallMessages.length > 50) this.nativeInstallMessages.shift();
             });
             const { pid } = await this.nativeOwner.diagnostics();
+            await this.beforePersistentInstall?.(browser, { browserPid: pid });
             this.startupInstallation = await installNativeStartupExtension(browser, this.extensionPath, this.manifest.version,
               15000, { browserPid: pid });
             await this.testInfo.attach('native-persistent-install', {
@@ -262,6 +263,13 @@ export class ExtensionHarness {
     } else {
       this.context = await chromium.launchPersistentContext(this.profile, launchOptions);
       await this.configureContext();
+    }
+    // Optional observation in the same owned persistent profile, before the
+    // harness selects/evaluates the production worker or opens a fresh UI.
+    if (beforeExtensionProbe) {
+      expect(this.installed && this.nativeOwner && this.startupInstallation,
+        'pre-probe navigation requires a permanently installed native profile restart').toBeTruthy();
+      await beforeExtensionProbe();
     }
     const { worker, identity } = await extensionWorker(this.context, this.manifest);
     this.worker = worker;
@@ -335,6 +343,8 @@ export class ExtensionHarness {
       }
       if (['chrome-extension:', 'about:', 'data:'].includes(url.protocol)) return route.continue();
       if (this.allowNativeUpgradeManager && url.protocol === 'chrome:') return route.continue();
+      if (this.testInfo.tags.includes('@native-frame-processes') && url.protocol === 'chrome:' &&
+          ['process-internals', 'resources'].includes(url.hostname)) return route.continue();
       // No production requests, purchases or real licenses are involved.
       return route.abort();
     });
@@ -824,7 +834,9 @@ export const test = base.extend({
   },
   frameRequestResources: async ({}, use, testInfo) => {
     if (!testInfo.tags.includes('@native-frame-requests')) return use(null);
-    const resources = await createFrameRequestResources(extensionPath);
+    const options = testInfo.tags.includes('@native-frame-processes') ?
+      { hosts: { main: '127.0.0.1', middle: '127.0.0.2', leaf: '127.0.0.3' } } : undefined;
+    const resources = await createFrameRequestResources(extensionPath, options);
     try { await use(resources); } finally { await resources.close(); }
   },
   nativePrefetchServer: async ({}, use, testInfo) => {

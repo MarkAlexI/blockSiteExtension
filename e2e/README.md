@@ -1,5 +1,53 @@
 # BlockDistraction Chromium E2E **5.7.7**
 
+## Persistent empty DNR peer scenario 129
+
+Chromium 129 installs the manifest-only DNR helper first and BlockDistraction
+second using the existing native Load unpacked dialog in an owned headed Linux
+profile. Both registrations must remain enabled UNPACKED paths after a clean
+Browser.close and a new browser PID. CLI/CDP reinstallation cannot satisfy the
+oracle. A local marker survives while worker-global and storage.session markers
+must be absent in the new browser lifetime.
+
+After shutdown the reader hashes the actual production rules.json and rules.fbs
+under Default/DNR Extension Rules/<production-id>. The first controlled blocked
+request runs before the harness selects/evaluates the worker or creates fresh
+extension UI. Native getDynamicRules, real Basic rule edit, zero blocked origin
+hits, an independent allowed HTTP control, released old destination and exact
+123417/43991/60000ms inactive budgets are required. The helper never gains rules,
+background scripts or host permissions. This is a cross-browser invariant test;
+Firefox DNRStore/startupCache internals are not copied into Chromium assertions.
+
+Run `xvfb-run -a npx playwright test dnr-empty-peer.spec.mjs` from e2e. The body
+is required in core; macOS smoke stays 24. Release files/version 5.7.7 and the
+existing scenario/setup deadlines are unchanged. This candidate needs its own
+native hosted acceptance; a pre-CDP environment failure is not a scenario pass.
+
+## Cross-process frame request scenario 130
+
+Chromium 130 reuses the six 121 document/control cases on 127.0.0.1/.2/.3.
+The read-only process-internals WebUI supplies raw active FrameInfo trees,
+RenderProcessHost IDs, routing IDs and site locks. Separate ports or requested
+isolation flags cannot substitute for different actual native process IDs.
+These browser host IDs are distinct from OS PIDs and extension frame IDs.
+The native hierarchy and exact URL/fragments must match the independent DOM
+tree; raw webRequest types/parents must still match scripting frame IDs.
+
+The WebUI has one Mojo receiver. Its initial final tree response must render
+before the read-only collector binds; no production document is reloaded or
+instrumented. Basic and exhausted Daily Limit iframe documents remain loaded,
+top-level controls are blocked before origin hits, parent/child documents and
+process identities survive, statistics increase by exactly two blocks and all
+inactive millisecond budgets stay exact. Only the existing disposable 121
+runtime adds read-only webRequest. Production permissions and worker bytes
+remain unchanged.
+
+Run `npx playwright test frame-processes.spec.mjs` from e2e. The body is required
+in core; original 121 keeps its single-IP/different-port fixture and assertions.
+Workers/importScripts, process swaps, Android, active elapsed usage and sleep/wake
+remain separate scopes. Local Node/model acceptance does not establish a native
+Chromium OOPIF pass.
+
 ## CI setup correction 2026-12-03
 
 Scenario 128 uses the ordinary installed Chromium/Playwright launch. Its exact
@@ -138,7 +186,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **128 = 112 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **130 = 114 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
