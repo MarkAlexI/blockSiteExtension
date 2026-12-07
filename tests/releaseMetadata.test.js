@@ -10,6 +10,8 @@ const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 
 test('all visible and published release metadata describe the same extension version', () => {
   assert.equal(packageJson.version, manifest.version);
+  const recovery = readFileSync(new URL('../options/optionsRecovery.js', import.meta.url), 'utf8');
+  assert.equal(recovery.includes(`const pageVersion = '${manifest.version}'`), true);
   assert.equal(changelog.match(/^## \[([^\]]+)\]/m)?.[1], manifest.version);
   assert.equal(readme.includes(`Chromium%20Source-v${manifest.version}-`), true);
   assert.equal(readme.includes('img.shields.io/chrome-web-store/v/kfhgdgokgjmdboidlhphajinmgpcmmec'), true);

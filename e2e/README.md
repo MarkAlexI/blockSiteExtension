@@ -1,4 +1,4 @@
-# BlockDistraction Chromium E2E **5.7.7**
+# BlockDistraction Chromium E2E **5.7.8**
 
 ## Persistent empty DNR peer scenario 129
 
@@ -19,8 +19,8 @@ background scripts or host permissions. This is a cross-browser invariant test;
 Firefox DNRStore/startupCache internals are not copied into Chromium assertions.
 
 Run `xvfb-run -a npx playwright test dnr-empty-peer.spec.mjs` from e2e. The body
-is required in core; macOS smoke stays 24. Release files/version 5.7.7 and the
-existing scenario/setup deadlines are unchanged. This candidate needs its own
+is required in core; macOS smoke stays 24. Release files and existing scenario/setup deadlines are unchanged by this
+fixture. This candidate needs its own
 native hosted acceptance; a pre-CDP environment failure is not a scenario pass.
 
 ## Cross-process frame request scenario 130
@@ -206,7 +206,7 @@ module/context/native-i18n barriers and closes that connection before cleanup.
 It does not change scenario retries, deadlines, production code or idle/cold
 observers. Base4748399 passed both macOS architectures in its own CI.
 
-The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.7.
+The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.8.
 The recent source is release commit `a34bc0cc203012a4b18d1740705f87b5e2b69a04`.
 Both cases retain saved budgets, fresh Options readiness, the original Focus
 session deadline and their Stop/completion-sound controls. Existing saved

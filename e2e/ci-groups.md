@@ -1,9 +1,9 @@
 # Chromium E2E groups
 
-## Current release target - 5.7.7
+## Current release target - 5.7.8
 
-Inventory: **124 = 108 core + 13 lifecycle + 1 overdue + 2 upgrade**.
-The recent case targets actual 5.6.9 → 5.7.7; the 5.4.14 case is retained.
+Inventory: **130 = 114 core + 13 lifecycle + 1 overdue + 2 upgrade**.
+The recent case targets actual 5.6.9 → 5.7.8; the 5.4.14 case is retained.
 URL identity and precedence scenarios 88/89 belong to core. Both macOS smoke
 sets remain 24 scenarios each. Serial execution, zero retries, deadlines and
 the required native matrix gate are unchanged. Main-frame DNR scenario124 belongs

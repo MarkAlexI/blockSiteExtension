@@ -7,7 +7,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('version').textContent = version;
   
   const features = [
-    "Focus protection stays in place if the browser temporarily cannot read saved session state."
+    "Permission checks keep working when local diagnostics are temporarily unavailable.",
+    "Permission status stays accurate when a browser check cannot be completed."
   ];
   
   const ul = document.getElementById('features');
