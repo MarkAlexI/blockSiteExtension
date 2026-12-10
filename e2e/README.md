@@ -192,7 +192,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **130 = 114 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **131 = 115 core + 13 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
@@ -1922,3 +1922,23 @@ production alarms and clock APIs remain native.
 Firefox case 95 requires persistent installation. A temporary unsigned add-on
 cannot establish preservation across a full browser restart. Keep that result
 separate from popup reopening, native alarm recovery and API-model startup tests.
+
+
+## Scripting result data contract (132)
+
+Scenario 132 imports the production `readAndObserveDailyLimitVisibility` and
+passes that exact function to the real `scripting.executeScript` API. Its raw
+result is inspected inside the extension context before BiDi/Playwright JSON
+transport can normalize a class, accessor or unsupported value. The exact
+`{ visibilityState, hidden, hasFocus }` plain data shape must survive both JSON
+and structured clone unchanged. Top frame, native DOM controls and a real
+visible → hidden → visible tab sequence are required; no args are passed by
+the production probe. Native DNR blocking, its HTTP positive control and exact
+inactive 123417/43991ms budgets remain required.
+
+Node guards reject rich/undefined/function/accessor/Proxy/cyclic data before
+serialization; production-tracker tests compare both modeled transports,
+including nullable hasFocus and exact foreground accounting with remainders.
+The helpers do not change extension runtime, CSP, permissions or accounting.
+This is warm desktop API acceptance, not physical Android visibility, OS sleep,
+Safari/WebKit acceptance or a change to browser serialization defaults.

@@ -18,7 +18,7 @@ test('the CI groups are nonempty, disjoint and cover the full suite', () => {
   assert.deepEqual(combined.sort(), [...testFiles].sort());
   assert.deepEqual(selectTestFiles('overdue'), ['overdue.spec.mjs']);
   assert.deepEqual(selectTestFiles('upgrade'), ['upgrade.spec.mjs']);
-  for (const file of ['dnr-empty-peer.spec.mjs', 'frame-processes.spec.mjs']) {
+  for (const file of ['dnr-empty-peer.spec.mjs', 'frame-processes.spec.mjs', 'scripting-serialization.spec.mjs']) {
     assert.ok(selectTestFiles('core').includes(file), 'new DNR/process bodies remain required in core');
     assert.ok(!selectTestFiles('macos-smoke').includes(file), 'the accepted macOS inventory remains separate');
   }

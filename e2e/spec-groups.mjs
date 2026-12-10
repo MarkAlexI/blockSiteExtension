@@ -6,6 +6,7 @@ export const testFiles = Object.freeze([
   'url-safety.spec.mjs',
   'navigation-chain.spec.mjs',
   'startup-gate.spec.mjs',
+  'scripting-serialization.spec.mjs',
   'navigation-boundary.spec.mjs',
   'web-accessible-resources.spec.mjs',
   'password-dialog.spec.mjs',
