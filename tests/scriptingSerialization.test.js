@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requirePlainJsonData, inspectVisibilityData } from '../e2e/scripting-serialization-data.mjs';
+import { requirePlainJsonData, inspectVisibilityData, requireVisibilityModuleProvenance } from '../e2e/scripting-serialization-data.mjs';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 
 for (const visibilityState of ['visible', 'hidden']) for (const hasFocus of [true, false, null]) {
   test(`visibility data keeps its exact JSON/clone shape: ${visibilityState}/${hasFocus}`, () => {
@@ -61,4 +63,29 @@ test('checking after bridge JSON would hide a raw class-instance regression', ()
 test('plain JSON argument data remains accepted without calling custom serialization', () => {
   const input = [{ enabled: true, count: 123417, nullable: null, text: 'a/b#c', values: [false, 0, 43991] }];
   assert.deepEqual(JSON.parse(requirePlainJsonData(input)), input);
+});
+
+test('native module provenance uses raw asset bytes, independently of harness function formatting', async () => {
+  const bytes = await readFile(new URL('../rules/dailyLimitTracker.js', import.meta.url));
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const result = { modulePath: 'rules/dailyLimitTracker.js', moduleSha256: sha256,
+    functionName: 'readAndObserveDailyLimitVisibility', functionSource: 'harness formatting may differ' };
+  assert.doesNotThrow(() => requireVisibilityModuleProvenance(result, sha256));
+  result.functionSource = 'another formatting';
+  assert.doesNotThrow(() => requireVisibilityModuleProvenance(result, sha256));
+  const changed = Buffer.concat([bytes, Buffer.from('\n')]);
+  assert.throws(() => requireVisibilityModuleProvenance(result, createHash('sha256').update(changed).digest('hex')), /provenance/);
+});
+
+test('native module provenance rejects missing, altered and misidentified production assets', () => {
+  const sha256 = 'a'.repeat(64), valid = { modulePath: 'rules/dailyLimitTracker.js', moduleSha256: sha256,
+    functionName: 'readAndObserveDailyLimitVisibility' };
+  for (const patch of [{ moduleSha256: undefined }, { moduleSha256: 'b'.repeat(64) },
+    { moduleSha256: '' }, { modulePath: 'other.js' }, { functionName: 'toyProbe' }]) {
+    assert.throws(() => requireVisibilityModuleProvenance({ ...valid, ...patch }, sha256), /provenance/);
+  }
+  for (const expected of ['', undefined, 'x'.repeat(64), 'a'.repeat(63)]) {
+    assert.throws(() => requireVisibilityModuleProvenance(valid, expected), /provenance/);
+  }
+  for (const result of [null, undefined]) assert.throws(() => requireVisibilityModuleProvenance(result, sha256), /provenance/);
 });

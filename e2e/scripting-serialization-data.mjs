@@ -48,6 +48,17 @@ export function inspectVisibilityData(value) {
   return { encoded, value: json, checkedBeforeTransport: true };
 }
 
+// Playwright transforms Node-side module functions. Their toString() output
+// is not the packaged source. Compare independently read asset bytes instead.
+export function requireVisibilityModuleProvenance(result, expectedSha256) {
+  if (!/^[a-f0-9]{64}$/.test(expectedSha256) || !result ||
+      result.modulePath !== 'rules/dailyLimitTracker.js' ||
+      result.functionName !== 'readAndObserveDailyLimitVisibility' ||
+      result.moduleSha256 !== expectedSha256) {
+    throw new Error('scripting JSON boundary: production module provenance');
+  }
+}
+
 // Construct the self-contained remote function in Node. The extension page
 // receives ordinary function source, with no eval/import of test helpers and
 // no CSP changes. The injected function itself is imported from production.
@@ -55,7 +66,12 @@ export const readNativeVisibilityBoundary = new Function(`return async function 
   const requirePlainJsonData = ${requirePlainJsonData.toString()};
   const inspectVisibilityData = ${inspectVisibilityData.toString()};
   const api = globalThis.browser || chrome;
-  const { readAndObserveDailyLimitVisibility } = await import(api.runtime.getURL('rules/dailyLimitTracker.js'));
+  const modulePath = 'rules/dailyLimitTracker.js', moduleUrl = api.runtime.getURL(modulePath);
+  const response = await fetch(moduleUrl);
+  if (!response.ok) throw new Error('scripting JSON boundary: production module read');
+  const digest = await crypto.subtle.digest('SHA-256', await response.arrayBuffer());
+  const moduleSha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  const { readAndObserveDailyLimitVisibility } = await import(moduleUrl);
   const request = { target: { tabId }, func: readAndObserveDailyLimitVisibility };
   requirePlainJsonData(request.target);
   const results = await api.scripting.executeScript(request);
@@ -68,5 +84,6 @@ export const readNativeVisibilityBoundary = new Function(`return async function 
       typeof document.hasFocus === 'function' ? document.hasFocus() : null] });
   return { inspection, control: control.result, frameId: results[0].frameId,
     target: request.target, argsPresent: Object.hasOwn(request, 'args'),
+    modulePath, moduleSha256, functionName: readAndObserveDailyLimitVisibility.name,
     functionSource: readAndObserveDailyLimitVisibility.toString() };
 }`)();

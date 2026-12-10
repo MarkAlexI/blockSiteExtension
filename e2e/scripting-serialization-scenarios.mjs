@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readAndObserveDailyLimitVisibility } from '../rules/dailyLimitTracker.js';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { startNavigationHttpFixture } from './navigation-http-fixture.mjs';
-import { readNativeVisibilityBoundary } from './scripting-serialization-data.mjs';
+import { readNativeVisibilityBoundary, requireVisibilityModuleProvenance } from './scripting-serialization-data.mjs';
 import { installNavigationRestartObserver, readNavigationRestartObserver,
   removeNavigationRestartObserver } from './navigation-restart-observer.mjs';
 
@@ -26,6 +27,9 @@ export const scriptingSerializationScenarios = [{
     const evidence = { cases: [], requests: server.requests };
     let observer, primary;
     try {
+      const expectedModuleSha256 = createHash('sha256').update(
+        await readFile(new URL('../rules/dailyLimitTracker.js', import.meta.url))).digest('hex');
+      evidence.expectedModuleSha256 = expectedModuleSha256;
       const assignment = listId => ({ listId, disabledByUser: false, blockingMode: 'daily_limit',
         schedule: null, dailyLimit: { minutes: 10 } });
       await e.seed({ pro: true, active: 'general', rawUsage: { version: 2, ...usage }, rules: [
@@ -51,7 +55,7 @@ export const scriptingSerializationScenarios = [{
         const result = await observer.evaluate(readNativeVisibilityBoundary, { tabId });
         const value = result.inspection.value;
         assert.equal(result.inspection.checkedBeforeTransport, true);
-        assert.equal(result.functionSource, readAndObserveDailyLimitVisibility.toString(), 'exact production function');
+        requireVisibilityModuleProvenance(result, expectedModuleSha256);
         assert.equal(result.frameId, 0); assert.deepEqual(result.target, { tabId });
         assert.equal(result.argsPresent, false, 'production probe uses no arguments');
         assert.deepEqual(value, JSON.parse(result.inspection.encoded));

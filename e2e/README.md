@@ -1942,3 +1942,14 @@ including nullable hasFocus and exact foreground accounting with remainders.
 The helpers do not change extension runtime, CSP, permissions or accounting.
 This is warm desktop API acceptance, not physical Android visibility, OS sleep,
 Safari/WebKit acceptance or a change to browser serialization defaults.
+
+
+Scenario 132 provenance compares the SHA-256 of the packaged module bytes
+fetched in the extension context with the raw module file read in Node.
+Playwright transforms Node-side imports, so their `Function.toString()` is
+not the original asset text. The injected function is still the actual
+production export; its source text is retained only for diagnostics. Payload,
+frame, native DOM, HTTP/DNR and exact accounting assertions are unchanged.
+This corrects the core failure in ee40e22. The separate macOS arm64 restart
+worker-catalog bootstrap failures are not accepted as fixed by this change;
+readiness, transport retries and scenario deadlines are unchanged.
