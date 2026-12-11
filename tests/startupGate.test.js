@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile, access } from 'node:fs/promises';
 import { installStartupGate } from '../e2e/startup-gate-probe.mjs';
-import { createStartupGateRuntime } from '../e2e/startup-gate-runtime.mjs';
+import { createStartupGateRuntime, FRESH_INSTALL_POPUP_HOST } from '../e2e/startup-gate-runtime.mjs';
+import { installFreshInstallPopupProbe } from '../e2e/fresh-install-popup-probe.mjs';
 import { requireStartupGateEvidence } from '../e2e/startup-gate-evidence.mjs';
 import { waitForStartupGateCompletion } from '../e2e/startup-gate-completion.mjs';
 import { createRedirectNavigationGuard } from '../utils/redirectAuthorization.js';
@@ -77,8 +78,25 @@ test('temporary startup runtime preserves the exact production worker body, mani
     assert.equal(worker.subarray(0,Buffer.byteLength(fixture.provenance.prefix)).toString(),fixture.provenance.prefix);
     assert.deepEqual(worker.subarray(Buffer.byteLength(fixture.provenance.prefix)),await readFile(path.join(source,'scripts/service_worker.js')));
     assert.notEqual(fixture.provenance.sourceWorkerSha256,fixture.provenance.instrumentedWorkerSha256);
+    await assert.rejects(access(path.join(fixture.directory, FRESH_INSTALL_POPUP_HOST)), { code: 'ENOENT' });
   } finally { await fixture.close(); }
   await assert.rejects(access(fixture.directory));
+});
+
+test('fresh install builds an inert HTML Popup host only in its owned runtime', async () => {
+  const source = fileURLToPath(new URL('..', import.meta.url));
+  const runtime = await createStartupGateRuntime(source, installFreshInstallPopupProbe, 'test-channel', { includePopupHost: true });
+  try {
+    const host = path.join(runtime.directory, FRESH_INSTALL_POPUP_HOST);
+    const html = await readFile(host, 'utf8');
+    assert.match(html, /<button id="__bdOpenToolbar" type="button">/);
+    assert.doesNotMatch(html, /<script\b/i);
+    assert.equal(runtime.provenance.popupHost.file, FRESH_INSTALL_POPUP_HOST);
+    assert.deepEqual(runtime.provenance.changes, [runtime.provenance.worker, runtime.provenance.gate, FRESH_INSTALL_POPUP_HOST]);
+    assert.deepEqual(await readFile(path.join(runtime.directory, 'manifest.json')), await readFile(path.join(source, 'manifest.json')));
+    await assert.rejects(access(path.join(source, FRESH_INSTALL_POPUP_HOST)), { code: 'ENOENT' });
+  } finally { await runtime.close(); }
+  await assert.rejects(access(runtime.directory), { code: 'ENOENT' });
 });
 
 test('startup final observation waits for production guard cleanup after the tab already reports complete', async () => {

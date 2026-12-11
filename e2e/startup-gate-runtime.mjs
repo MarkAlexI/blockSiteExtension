@@ -9,7 +9,16 @@ const runtimePaths = ['_locales', 'backup', 'blocked.html', 'diagnostics', 'dom'
   'schedules', 'scripts', 'styles', 'telemetry', 'update', 'utils'];
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 
-export async function createStartupGateRuntime(source, probe = installStartupGate, argument) {
+export const FRESH_INSTALL_POPUP_HOST = 'h03-fresh-install-popup-host.html';
+const popupHostHtml = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Fresh install Popup fixture</title>
+<button id="__bdOpenToolbar" type="button">E2E: open toolbar</button>
+</html>
+`;
+
+export async function createStartupGateRuntime(source, probe = installStartupGate, argument, { includePopupHost = false } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), 'bd-h03-runtime-'));
   try {
     for (const name of runtimePaths) await cp(path.join(source, name), path.join(directory, name), { recursive: true });
@@ -19,6 +28,11 @@ export async function createStartupGateRuntime(source, probe = installStartupGat
     const script = `(${probe.toString()})(${JSON.stringify(argument) ?? ''});\n`;
     await writeFile(path.join(directory, gate), script);
     await writeFile(path.join(directory, worker), Buffer.concat([Buffer.from(prefix), original]));
+    const changes = [worker, gate];
+    if (includePopupHost) {
+      await writeFile(path.join(directory, FRESH_INSTALL_POPUP_HOST), popupHostHtml, { flag: 'wx' });
+      changes.push(FRESH_INSTALL_POPUP_HOST);
+    }
     const files = [];
     async function inspect(relative = '') {
       for (const item of await readdir(path.join(directory, relative), { withFileTypes: true })) {
@@ -26,7 +40,7 @@ export async function createStartupGateRuntime(source, probe = installStartupGat
         if (item.isDirectory()) { await inspect(name); continue; }
         if (!item.isFile()) throw new Error('Only owned ordinary runtime files are supported');
         const value = await readFile(path.join(directory, name));
-        if (name !== gate && name !== worker && !value.equals(await readFile(path.join(source, name)))) {
+        if (!changes.includes(name) && !value.equals(await readFile(path.join(source, name)))) {
           throw new Error(`Unexpected test-runtime mutation: ${name}`);
         }
         files.push(name);
@@ -37,7 +51,8 @@ export async function createStartupGateRuntime(source, probe = installStartupGat
     const provenance = { source: path.resolve(source), version: manifest.version, files: files.length,
       manifestUnchanged: true, worker, prefix, sourceWorkerSha256: sha256(original),
       instrumentedWorkerSha256: sha256(await readFile(path.join(directory, worker))), gate, gateSha256: sha256(script),
-      changes: [worker, gate], scope: 'Temporary native API-latency fixture; product worker body and manifest unchanged' };
+      changes, ...(includePopupHost ? { popupHost: { file: FRESH_INSTALL_POPUP_HOST, sha256: sha256(popupHostHtml) } } : {}),
+      scope: 'Temporary native API-latency fixture; product worker body and manifest unchanged' };
     return { directory, provenance, close: () => rm(directory, { recursive: true, force: true }) };
   } catch (error) { await rm(directory, { recursive: true, force: true }); throw error; }
 }

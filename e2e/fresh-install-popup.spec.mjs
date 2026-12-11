@@ -12,7 +12,7 @@ import { installFreshInstallPopupProbe, readFreshInstallPopupProbe } from './fre
 import { startNativeWindowManager } from './native-window-manager.mjs';
 import { startNavigationHttpFixture } from './navigation-http-fixture.mjs';
 import { openToolbarPopup, until } from './popup-probes.mjs';
-import { createStartupGateRuntime } from './startup-gate-runtime.mjs';
+import { createStartupGateRuntime, FRESH_INSTALL_POPUP_HOST } from './startup-gate-runtime.mjs';
 
 const execute = promisify(execFile);
 const draft = '.rule[data-rule-id="null"]';
@@ -40,7 +40,9 @@ async function focusControl(popup, selector) {
 async function saveDuringInstall(context, { id, browserPid }, channelName, evidence) {
   const baseUrl = `chrome-extension://${id}`;
   const host = await context.newPage();
-  await host.goto(baseUrl + '/manifest.json');
+  // Keep the real pointer action bounded while the worker holds its first read.
+  host.setDefaultTimeout(5000);
+  const hostUrl = `${baseUrl}/${FRESH_INSTALL_POPUP_HOST}`;
   const read = release => host.evaluate(readFreshInstallPopupProbe, { channelName, release });
   const assertOptionsPending = () => {
     assert.ok(!context.pages().some(page => page.url() === baseUrl + '/options/options.html'),
@@ -48,6 +50,9 @@ async function saveDuringInstall(context, { id, browserPid }, channelName, evide
   };
 
   try {
+    await host.goto(hostUrl);
+    evidence.host = await host.evaluate(() => ({ url: location.href, contentType: document.contentType }));
+    assert.deepEqual(evidence.host, { url: hostUrl, contentType: 'text/html' });
     evidence.held = await until(() => read(false), state => Boolean(state?.read && state.installs.length),
       'Fresh install reached the held native rules read');
     assert.deepEqual(evidence.held.installs.map(event => event.reason), ['install']);
@@ -120,7 +125,7 @@ test('133 Fresh install: first native toolbar Popup save survives initialization
     const source = path.resolve(process.env.BD_EXTENSION_PATH || fileURLToPath(new URL('..', import.meta.url)));
     const manifest = JSON.parse(await readFile(path.join(source, 'manifest.json'), 'utf8'));
     const channelName = `bd-fresh-install-popup-${randomUUID()}`;
-    const runtime = await createStartupGateRuntime(source, installFreshInstallPopupProbe, channelName);
+    const runtime = await createStartupGateRuntime(source, installFreshInstallPopupProbe, channelName, { includePopupHost: true });
     let harness, desktop, server;
     const evidence = { provenance: runtime.provenance };
     try {
