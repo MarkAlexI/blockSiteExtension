@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
-import {temporaryExtensionOptions, requiresNativeInstallReadiness} from '../e2e/native-install.mjs';
+import {temporaryExtensionOptions, persistentStartupArgs, requiresNativeInstallReadiness} from '../e2e/native-install.mjs';
 
 function responseTags() {
   const source = readFileSync(new URL('../e2e/dnr-response.spec.mjs', import.meta.url), 'utf8');
@@ -16,21 +16,23 @@ function responseTags() {
   return registrations[0].tag;
 }
 
-async function launch(tags, {failPersistent = false} = {}) {
+async function launch(tags, {failPersistent = false, earlyPopup = false} = {}) {
   const source = readFileSync(new URL('../e2e/fixtures.mjs', import.meta.url), 'utf8');
   const body = source.slice(source.indexOf('export class ExtensionHarness'), source.indexOf('export const test ='))
     .replace('export class ExtensionHarness', 'class ExtensionHarness');
   const calls = [], id = 'owned', worker = {url: () => 'chrome-extension://owned/scripts/service_worker.js', async evaluate() { return true; }};
-  const context = {serviceWorkers: () => [worker], pages: () => [
+  const context = {on() {}, serviceWorkers: () => [worker], pages: () => [
     {url: () => 'about:blank'},
     {url: () => `chrome-extension://${id}/options/options.html`, async close() { calls.push({type: 'close install page'}); }}
   ]};
-  const owner = {endpoint: 'http://127.0.0.1:1234', webSocketDebuggerUrl: 'ws://owned/browser'};
+  const owner = {endpoint: 'http://127.0.0.1:1234', webSocketDebuggerUrl: 'ws://owned/browser',
+    diagnostics: async () => ({pid: 123})};
   const browser = {contexts: () => [context]};
   const expect = value => ({toBeTruthy() { assert.ok(value); }, toBe(expected) { assert.equal(value, expected); }});
   expect.poll = read => ({async toBe(expected) { assert.equal(await read(), expected); }});
   const dependencies = {
-    process: {platform: 'linux', env: {}}, path, expect, temporaryExtensionOptions, requiresNativeInstallReadiness,
+    process: {platform: 'linux', env: {}}, path, expect, temporaryExtensionOptions, persistentStartupArgs,
+    requiresNativeInstallReadiness,
     freePort: async () => 1234,
     chromium: {executablePath: () => '/pinned/chromium', async launchPersistentContext(profile, options) {
       calls.push({type: 'persistent', profile, options});
@@ -38,10 +40,15 @@ async function launch(tags, {failPersistent = false} = {}) {
       return context;
     }},
     launchNativeChromium: async config => { calls.push({type: 'native process', config}); return owner; },
+    installNativeStartupExtension: async () => { calls.push({type: 'native add-on installed'}); return {id}; },
     readFile: async () => JSON.stringify({header: {message: 'Site Blocker'}}),
     connectPreparedNativeBrowser: async (_type, actualOwner, options) => {
       assert.equal(actualOwner, owner);
       calls.push({type: 'native preparation', options});
+      if (options.install) {
+        await options.install(browser);
+        calls.push({type: 'wait for localized Options'});
+      }
       await options.onPrepared({installReady: {title: 'Site Blocker'}});
       return browser;
     },
@@ -53,7 +60,13 @@ async function launch(tags, {failPersistent = false} = {}) {
   Object.assign(e, {extensionPath: '/owned/response-runtime', profile: '/owned/test-profile', installed: false,
     manifest: {version: '5.7.7'}, testInfo: {tags, project: {use: {headless: false}}, annotations: [],
       async attach() {}}, async configureContext() { calls.push({type: 'context configuration'}); }});
-  await e.launch();
+  await e.launch(earlyPopup ? { afterPersistentInstall: async (installedContext, details) => {
+    assert.equal(installedContext, context);
+    assert.equal(details.id, id);
+    assert.equal(details.browserPid, 123);
+    await new Promise(resolve => setImmediate(resolve));
+    calls.push({type: 'early Popup interaction'});
+  } } : {});
   return {calls, harness: e};
 }
 
@@ -81,4 +94,14 @@ test('native visibility scenarios retain their original noDefaults connection', 
   const {calls} = await launch(['@native-visibility']);
   assert.equal(calls.find(call => call.type === 'native preparation').options.noDefaults, true);
   assert.equal(calls.some(call => call.type === 'native i18n'), false);
+});
+
+test('the fresh install Popup interaction runs after native install and before Options readiness', async () => {
+  const {calls, harness} = await launch([], {earlyPopup: true, failPersistent: true});
+  const native = calls.find(call => call.type === 'native process');
+  assert.ok(native.config.args.every(arg => !arg.startsWith('--load-extension=')));
+  assert.equal(calls.find(call => call.type === 'native preparation').options.prepareOptions.waitForInstall, true);
+  assert.deepEqual(calls.map(call => call.type), ['native process', 'native preparation', 'native add-on installed',
+    'early Popup interaction', 'wait for localized Options', 'context configuration', 'close install page']);
+  assert.equal(harness.installed, true);
 });

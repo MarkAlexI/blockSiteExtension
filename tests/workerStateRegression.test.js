@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
+import { runInNewContext } from 'node:vm';
 
 import { createExtensionApi, withExtensionEnvironment } from './helpers/extensionTestHarness.js';
 import { DAILY_LIMIT_SESSION_KEY, getLocalDateKey } from '../rules/dailyLimitManager.js';
 import { COLD_SCHEDULE, coldRequests, assertColdReplies, assertColdState } from '../e2e/cold-message.mjs';
 import { waitForPreseedStartup } from '../e2e/preseed-startup.mjs';
+import { installFreshInstallPopupProbe } from '../e2e/fresh-install-popup-probe.mjs';
 
 const TEST_FIREFOX_ANDROID = false;
 let workerImportId = 0;
@@ -1292,6 +1294,69 @@ for (const barrier of ['migration-marker', 'startup-marker', 'install-page', 'st
     }, { local: { activeRuleListId: 'general', is_migrated_to_local: true } });
   });
 }
+
+test('the first Popup save waits for installation rules and persists once with DNR', { timeout: 5000 }, async () => {
+  let channel;
+  const snapshot = (release = false) => {
+    channel.onmessage({ data: { id: 'fixture', release } });
+    return channel.state;
+  };
+  await withWorker(async ({ api }) => {
+    const starting = Promise.all(api.runtime.onInstalled.listeners.map(listener => listener({ reason: 'install' })));
+    const saved = createDeferred();
+    const popupUrl = api.runtime.getURL('index.html');
+    const blockURL = '127.0.0.1:12345/h03/fresh-install';
+    try {
+      await until(() => snapshot().read, 'install reached the held native read');
+      assert.deepEqual(snapshot().installs.map(event => event.reason), ['install']);
+      assert.equal(snapshot().read.migrated, false);
+      assert.equal(snapshot().read.rules, 0);
+      assert.equal(api.createdTabs.length, 0);
+
+      const message = { type: 'rules:add', payload: { blockURL, redirectURL: '', category: 'social',
+        assignment: { listId: 'general', blockingMode: 'always', schedule: null, dailyLimit: null },
+        expectedGeneration: null, expectedListRevisions: {}, isWhitelist: false } };
+      const accepted = api.runtime.onMessage.listeners[0](message, { url: popupUrl }, saved.resolve);
+      assert.equal(accepted, true, 'the production listener keeps the first Save reply channel open');
+      await tick();
+      const before = snapshot();
+      assert.deepEqual(before.adds.map(({ url, senderUrl }) => ({ url, senderUrl })), [{ url: blockURL, senderUrl: popupUrl }]);
+      assert.deepEqual(before.replies, []);
+      assert.equal(before.releasedAt, null);
+      assert.equal(api.storage.local.data.rules?.length ?? 0, 0);
+      assert.equal(api.createdTabs.length, 0);
+
+      snapshot(true);
+      const response = await saved.promise;
+      assert.equal(response.success, true, JSON.stringify(response));
+      const after = snapshot();
+      assert.equal(after.adds.length, 1);
+      assert.deepEqual(after.replies.map(({ request, success }) => ({ request, success })), [{ request: 1, success: true }]);
+      assert.ok(after.replies[0].at >= after.releasedAt);
+    } finally {
+      snapshot(true);
+      await starting;
+    }
+    assert.equal(api.storage.local.data.is_migrated_to_local, true);
+    assert.equal(api.createdTabs.at(-1).url, api.runtime.getURL('options/options.html'));
+    const { rules } = api.storage.local.data;
+    assert.equal(rules.length, 1);
+    assert.equal(rules[0].blockURL, blockURL);
+    assert.deepEqual(api.dynamicRules.map(rule => rule.id), [rules[0].id]);
+    assert.equal(api.dynamicRules[0].condition.urlFilter, `||${blockURL}`);
+  }, { session: {}, prepareApi: api => {
+    for (const area of [api.storage.local, api.storage.sync]) {
+      for (const key of Object.keys(area.data)) delete area.data[key];
+    }
+    // Deliver the same probe's messages around the real worker with modeled APIs.
+    class ProbeChannel {
+      constructor() { channel = this; }
+      postMessage({ state }) { this.state = structuredClone(state); }
+    }
+    runInNewContext(`(${installFreshInstallPopupProbe.toString()})('fresh-install-model')`,
+      { chrome: api, BroadcastChannel: ProbeChannel });
+  } });
+});
 
 test('a rule edit during the startup alarm await preserves legacy daily usage until migration', { timeout: 5000 }, async () => {
   const now = Date.now();

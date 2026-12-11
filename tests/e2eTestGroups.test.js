@@ -27,7 +27,8 @@ test('the CI groups are nonempty, disjoint and cover the full suite', () => {
 test('long expiry and idle-alarm scenarios keep their native tests in the lifecycle group', () => {
   const lifecycle = selectTestFiles('lifecycle');
   for (const file of ['scheduled-expiry.spec.mjs', 'idle-native.spec.mjs', 'alarm-batch-native.spec.mjs',
-    'cold-message-native.spec.mjs', 'startup-restore-native.spec.mjs', 'startup-responsiveness.spec.mjs']) assert.ok(lifecycle.includes(file), file);
+    'cold-message-native.spec.mjs', 'startup-restore-native.spec.mjs', 'startup-responsiveness.spec.mjs',
+    'fresh-install-popup.spec.mjs']) assert.ok(lifecycle.includes(file), file);
 });
 
 test('an invalid group fails instead of silently selecting an incomplete suite', () => {

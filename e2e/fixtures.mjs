@@ -129,11 +129,16 @@ export class ExtensionHarness {
     this.installed = false;
   }
 
-  async launch({ timezone = this.timezone, restoreSession = false, beforeExtensionProbe = null } = {}) {
+  async launch({ timezone = this.timezone, restoreSession = false,
+    beforeExtensionProbe = null, afterPersistentInstall = null } = {}) {
     if (restoreSession && (!this.installed || !this.testInfo.tags.includes('@native-visibility') ||
         this.testInfo.project.use.headless !== false)) {
       throw new Error('Session restoration requires an installed, headed native profile');
     }
+    if (afterPersistentInstall && (this.installed || this.testInfo.project.use.headless !== false)) {
+      throw new Error('The early install hook requires a fresh, headed native profile');
+    }
+    const persistentInstall = Boolean(afterPersistentInstall) || this.testInfo.tags.includes('@native-startup-restore');
     this.timezone = timezone;
     const nativeNetwork = this.nativeRedirectCacheFixture || this.prefetchFixture;
     // A unique test profile is mandatory. Never connect to a personal browser.
@@ -158,7 +163,7 @@ export class ExtensionHarness {
         ] : []),
         // Restored pages and startup alarms run before Playwright routes exist.
         // This dedicated scenario cannot contact the production license host.
-        ...(this.testInfo.tags.includes('@native-startup-restore') ?
+        ...(persistentInstall ?
           ['--host-resolver-rules=MAP *.bd-e2e.test 127.0.0.1, MAP blockdistraction.com ~NOTFOUND'] : []),
         ...(process.env.BD_E2E_DISABLE_GPU === '1' ? ['--disable-gpu'] : [])]
     };
@@ -168,13 +173,12 @@ export class ExtensionHarness {
     // The peers fixture installs/removes only its generated helper extensions.
     // Extensions.* requires the pipe used by launchPersistentContext. It does
     // not need native visibility; all counted budgets are inactive invariants.
-    if (!this.dnrPeerResources && (process.platform === 'darwin' || this.testInfo.tags.includes('@native-visibility') ||
+    if (!this.dnrPeerResources && (afterPersistentInstall || process.platform === 'darwin' || this.testInfo.tags.includes('@native-visibility') ||
         this.testInfo.tags.includes('@native-i18n'))) {
       // A second CDP session cannot release the visibility capture handle
       // held by Playwright's original session. Use the documented noDefaults
       // connection on this fixture's isolated persistent profile.
       const port = await freePort();
-      const persistentInstall = this.testInfo.tags.includes('@native-startup-restore');
       const startupArgs = persistentInstall ? persistentStartupArgs(launchOptions.args) : launchOptions.args;
       const waitForInstall = requiresNativeInstallReadiness({ installed: this.installed, args: startupArgs });
       try {
@@ -221,6 +225,10 @@ export class ExtensionHarness {
             await this.testInfo.attach('native-persistent-install', {
               contentType: 'application/json', body: JSON.stringify(this.startupInstallation)
             });
+            if (afterPersistentInstall) {
+              setupStage = 'first Popup before install readiness';
+              await afterPersistentInstall(installContext, { browserPid: pid, id: this.startupInstallation.id });
+            }
             setupStage = 'wait for localized install view before installer disconnect';
           } : undefined,
           // Standard UI scenarios keep Playwright's normal focus, input and

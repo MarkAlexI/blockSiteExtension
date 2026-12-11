@@ -192,7 +192,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **131 = 115 core + 13 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **132 = 115 core + 14 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
@@ -1953,3 +1953,27 @@ frame, native DOM, HTTP/DNR and exact accounting assertions are unchanged.
 This corrects the core failure in ee40e22. The separate macOS arm64 restart
 worker-catalog bootstrap failures are not accepted as fixed by this change;
 readiness, transport retries and scenario deadlines are unchanged.
+
+## First toolbar Popup during installation (133)
+
+Scenario 133 starts a clean, headed Chrome profile and uses the native Load
+unpacked dialog. The isolated runtime holds delivery of the first successful
+rules read in the MV3 worker. While the read is held and install Options is
+pending, XTEST activates Add and Save in the native toolbar Popup. The worker
+must receive one request before release and send one successful reply after it.
+
+After the normal localized install boundary, the test requires one stored
+rule and its dynamic DNR rule. The target reaches the loopback server before
+installation and is blocked before HTTP on the first post-install navigation.
+A separate allowed URL still reaches the server. The clean profile supplies
+all application state, and the latency probe lives in the disposable runtime.
+
+Run from `e2e` on Linux with the same X11 and Chrome dependencies as lifecycle CI.
+
+```sh
+BD_E2E_GROUP=lifecycle xvfb-run -a npx playwright test fresh-install-popup.spec.mjs
+```
+
+The launch-order and worker-state tests exercise the early hook and the
+production rule mutation with modeled browser APIs. The headed scenario
+provides the toolbar and network evidence.
