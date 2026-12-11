@@ -36,13 +36,19 @@ export async function prepareNativePages(endpoint, {
   const preparationPhases = [];
   const targetDiscovery = { attempts: 0, transientFailures: [] };
   const readTargets = async () => {
-    let lastError;
+    let lastError, timedOut = false;
     while (now() < deadline) {
       const remaining = deadline - now();
       if (remaining <= 0) break;
+      // Keep the initial quick probe, but do not keep canceling a cold read
+      // every second. After a timeout let one observation use the remaining
+      // phase budget. Neither a retry nor a valid response renews the deadline.
+      const timeoutMs = timedOut ? remaining : Math.min(1000, remaining);
+      const readStartedAt = now();
       targetDiscovery.attempts++;
       try {
-        const targets = await discoverTargets(endpoint, { timeout: Math.min(1000, remaining) });
+        const targets = await discoverTargets(endpoint, { timeout: timeoutMs });
+        targetDiscovery.lastRead = { timeoutMs, elapsedMs: now() - readStartedAt, outcome: 'replied' };
         if (now() < deadline) return targets;
         break;
       } catch (error) {
@@ -52,12 +58,18 @@ export async function prepareNativePages(endpoint, {
         if (!['TimeoutError', 'AbortError'].includes(error.name) &&
             !['ECONNREFUSED', 'ECONNRESET', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)) throw error;
         lastError = error;
-        targetDiscovery.transientFailures.push({ name: error.name, code: typeof code === 'string' ? code : null });
+        timedOut ||= ['TimeoutError', 'AbortError'].includes(error.name);
+        const failure = { name: error.name, code: typeof code === 'string' ? code : null,
+          timeoutMs, elapsedMs: now() - readStartedAt };
+        targetDiscovery.lastRead = { ...failure, outcome: 'failed' };
+        targetDiscovery.transientFailures.push(failure);
       }
       await sleep(Math.min(100, Math.max(0, deadline - now())));
     }
     const error = new Error('Native Chromium startup target discovery exceeded the setup deadline', { cause: lastError });
-    error.nativeReadiness = { phase: 'target-discovery', budgetMs: timeout, ...targetDiscovery };
+    error.nativeReadiness = { phase: 'target-discovery', budgetMs: timeout,
+      elapsedMs: now() - setupStartedAt, phaseElapsedMs: now() - documentStartedAt,
+      preparationPhases, ...targetDiscovery };
     throw error;
   };
   let targets = await readTargets();

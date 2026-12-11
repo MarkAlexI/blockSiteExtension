@@ -21,13 +21,15 @@ test('native visibility launch and restart use the same explicit isolated profil
   assert.equal(nativeChromiumArgs({ ...config, headless: true }).includes('--headless=new'), true);
 });
 
-async function devtools(t, initial, { stallListReads = 0, listStatus = 200, listBody } = {}) {
+async function devtools(t, initial, {
+  stallListReads = 0, listStatus = 200, listBody, coldListDelayMs = 0, delayListBody = false
+} = {}) {
   const targets = new Map(initial.map(target => [target.id, target]));
   const requests = [];
   let firstRead, secondRead;
   const requested = new Promise(resolve => { firstRead = resolve; });
   const polled = new Promise(resolve => { secondRead = resolve; });
-  let reads = 0;
+  let reads = 0, listReady = false;
   const server = createServer((request, response) => {
     requests.push({ method: request.method, url: request.url });
     response.setHeader('content-type', 'application/json');
@@ -35,8 +37,18 @@ async function devtools(t, initial, { stallListReads = 0, listStatus = 200, list
       if (reads === 0) firstRead();
       if (++reads === 2) secondRead();
       if (reads <= stallListReads) return; // Browser is listening but not yet serving target discovery.
-      response.statusCode = listStatus;
-      response.end(listBody ?? JSON.stringify([...targets.values()]));
+      const reply = () => {
+        if (response.destroyed) return;
+        listReady = true;
+        response.statusCode = listStatus;
+        response.end(listBody ?? JSON.stringify([...targets.values()]));
+      };
+      if (coldListDelayMs && !listReady) {
+        if (delayListBody) response.flushHeaders();
+        const timer = setTimeout(reply, coldListDelayMs);
+        // A canceled request cannot finish the cold discovery on its behalf.
+        response.once('close', () => clearTimeout(timer));
+      } else reply();
     } else if (request.url === '/json/new?about:blank' && request.method === 'PUT') {
       const target = { id: 'created-blank', type: 'page', url: 'about:blank' };
       targets.set(target.id, target);
@@ -83,6 +95,22 @@ test('startup discovery survives one stalled read within the existing setup dead
   assert.equal(api.requests.filter(r => r.url === '/json/close/options').length, 1);
 });
 
+for (const delayListBody of [false, true]) {
+  test(`startup discovery lets a cold response finish within the phase budget (delayed body: ${delayListBody})`, async t => {
+    // Real HTTP transport model, not a native macOS/browser acceptance test.
+    // Every canceled cold read needs 1.2 s again; one-second retries starve it.
+    const api = await devtools(t, [blank, worker, options], { coldListDelayMs: 1200, delayListBody });
+    const result = await prepareNativePages(api.endpoint, { waitForInstall: true, installTitle, timeout: 4000 });
+    assert.deepEqual(result.installReady, { id: options.id, title: installTitle, expectedTitle: installTitle });
+    assert.deepEqual(result.remainingTargets, [worker, keeper]);
+    assert.equal(result.targetDiscovery.transientFailures.length, 1);
+    assert.ok(['TimeoutError', 'AbortError'].includes(result.targetDiscovery.transientFailures[0].name));
+    assert.equal(api.requests.filter(request => request.url === '/json/new?about:blank').length, 1);
+    assert.equal(api.requests.filter(request => request.url === '/json/close/blank').length, 1);
+    assert.equal(api.requests.filter(request => request.url === '/json/close/options').length, 1);
+  });
+}
+
 test('startup discovery exhausts its original total budget without clearing pages or starting a scenario', async t => {
   const api = await devtools(t, [blank, worker, options], { stallListReads: Infinity });
   await assert.rejects(prepareNativePages(api.endpoint, { waitForInstall: true, installTitle, timeout: 150 }),
@@ -95,6 +123,52 @@ test('startup discovery exhausts its original total budget without clearing page
       return true;
     });
   assert.ok(api.requests.every(request => request.url === '/json/list'));
+  assert.deepEqual([...api.targets.values()], [blank, worker, options]);
+});
+
+test('a timed-out startup probe uses only the remaining phase budget and reports both read durations', async t => {
+  const api = await devtools(t, [blank, worker, options]);
+  let elapsed = 0;
+  const budgets = [];
+  await assert.rejects(prepareNativePages(api.endpoint, {
+    waitForInstall: true, installTitle, timeout: 2000,
+    now: () => elapsed, sleep: async ms => { elapsed += ms; },
+    async discoverTargets(endpoint, { timeout }) {
+      assert.equal(endpoint, api.endpoint);
+      budgets.push(timeout);
+      elapsed += timeout;
+      throw new DOMException('Controlled read timeout', 'TimeoutError');
+    }
+  }), error => {
+    assert.equal(error.nativeReadiness.phase, 'target-discovery');
+    assert.equal(error.nativeReadiness.budgetMs, 2000);
+    assert.equal(error.nativeReadiness.elapsedMs, 2000);
+    assert.equal(error.nativeReadiness.phaseElapsedMs, 2000);
+    assert.equal(error.nativeReadiness.attempts, 2);
+    assert.deepEqual(error.nativeReadiness.transientFailures.map(({ timeoutMs, elapsedMs }) =>
+      ({ timeoutMs, elapsedMs })), [{ timeoutMs: 1000, elapsedMs: 1000 }, { timeoutMs: 900, elapsedMs: 900 }]);
+    assert.equal(error.nativeReadiness.lastRead.outcome, 'failed');
+    return true;
+  });
+  assert.deepEqual(budgets, [1000, 900]);
+  assert.equal(elapsed, 2000);
+  assert.deepEqual(api.requests, [], 'discovery failure must not create or close a page');
+  assert.deepEqual([...api.targets.values()], [blank, worker, options]);
+});
+
+test('a target response arriving at the phase deadline cannot pass startup readiness', async t => {
+  const api = await devtools(t, [blank, worker, options]);
+  let elapsed = 0;
+  await assert.rejects(prepareNativePages(api.endpoint, {
+    waitForInstall: true, installTitle, timeout: 2000, now: () => elapsed,
+    async discoverTargets() { elapsed = 2000; return [blank, worker, options]; }
+  }), error => {
+    assert.equal(error.nativeReadiness.elapsedMs, 2000);
+    assert.equal(error.nativeReadiness.attempts, 1);
+    assert.deepEqual(error.nativeReadiness.lastRead, { timeoutMs: 1000, elapsedMs: 2000, outcome: 'replied' });
+    return true;
+  });
+  assert.deepEqual(api.requests, [], 'even a localized late reply cannot authorize page cleanup');
   assert.deepEqual([...api.targets.values()], [blank, worker, options]);
 });
 
