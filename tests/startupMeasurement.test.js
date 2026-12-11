@@ -27,6 +27,15 @@ test('DNR confirmation may arrive after Popup readiness without delaying the Pop
   const report=receipt();report.dnr.observation.at=1600;report.dnr.firstBlockedObservedMs=600;
   assertStartupMeasurement(report);
 });
+test('a later native block cannot pass startup when the first navigation reached HTTP', () => {
+  const report = receipt();
+  report.dnr.attempts.push({ id: 2, documentOrigin: 1130, at: 1140 });
+  report.dnr.allowedRequests.push({ attemptId: 1, at: 1120 });
+  report.dnr.firstBlockedAttemptStartedMs = 140;
+  report.dnr.earlyAllowedRequests = 1;
+  report.dnr.firstAttemptBlocked = false;
+  assert.throws(() => assertStartupMeasurement(report), /first startup navigation reached HTTP/);
+});
 for (const [name,change] of [
   ['warm process',r=>{r.afterPid=r.beforePid;}],
   ['retained session',r=>{r.markers.session=r.token;}],

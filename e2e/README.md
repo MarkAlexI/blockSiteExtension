@@ -549,10 +549,10 @@ stages/last metadata on failure. See [observed failures and acceptance limits](c
 
 ## DNR startup measurement (tests only, 2026-10-28)
 
-Scenario 66 now starts an independent main-frame DNR probe before native Popup
-input, without waiting for DNR readiness. It records early requests that reached HTTP, timing upper bounds and
-machine identity separately from first-reply/Popup readiness. The scenario count
-is unchanged: 67 total, including 10 lifecycle. See [scope and evidence](dnr-readiness.md).
+Scenario 66 starts an independent main-frame DNR probe during browser restore.
+It requires the first sampled request to be blocked before it reaches HTTP.
+The probe records the network and browser timings alongside the first-reply
+and Popup measurements. See [scope and evidence](dnr-readiness.md).
 
 ## Logger and DNR diagnostics 5.5.5
 

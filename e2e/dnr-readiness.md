@@ -1,6 +1,7 @@
 # DNR readiness during browser startup
 
-Test-only addition to 5.5.4. No runtime, manifest, permission or telemetry change.
+Scenario 66 requires an actual block on the first sampled navigation of a
+cold browser process. It also retains the Startup Popup timing measurements.
 
 ## What is measured
 
@@ -14,17 +15,17 @@ packaged `blocked.html` with the expected host and `reason=always`.
 The same profile is then restarted persistently, with a new browser PID. Before
 opening extension UI, obtaining its worker/event page, reading DNR/storage or
 sending a readiness message, the ordinary HTTP driver attempts the navigation.
-If it reaches HTTP, the fixture records that attempt and retries after 50 ms.
-The first observed native extension redirect is paired with a positive control
-receipt and the absence of that attempt at the target server. DNS failures,
-HTTP errors, stale documents and unrelated extension pages cannot pass the oracle.
+If it reaches HTTP, the fixture records that attempt and retries after 50 ms
+for diagnosis. An eventual redirect after an HTTP hit fails scenario 66.
+The test verifies the owned blocked document for attempt one and zero target
+HTTP receipts. The allowed control must reach the server in the same run.
 The fixture is token-scoped, uncached and limited to 1000 attempts. The existing
 15-second functional observation deadline is unchanged; there is no speed budget.
 
 | Target | Start and observation scope |
 | --- | --- |
 | Chromium scenario 66, CI `lifecycle` | Native full-process exit/relaunch, same installed profile, 12 restored CPU-pressure tabs plus one active unruled driver. Driver runs during native restore before CDP attachment. An independent observer starts after CDP attachment, before tracing/routes or waiting for CPU pressure. Popup measurement does not wait for DNR readiness. |
-| Firefox Desktop scenario 66, CI `core` | Persistent process quit/relaunch. First controlled navigation starts after WebDriver/BiDi and network setup but before the packaged extension probe, startup polling or Popup. This does not measure the browser's earliest restored-tab traffic. |
+| Firefox Desktop scenario 66, CI `core` and `compatibility` | Persistent process quit/relaunch. WebDriver issues the first navigation before extension UI. Run the separate session-restore probe with `BD_DNR_SESSION_RESTORE=1` in the Firefox repository. |
 
 New navigation events may naturally start the background context. The test does
 not claim the background remained asleep, nor identify which initialization phase
@@ -51,12 +52,9 @@ Both record browser/version, process identity and OS/CPU/Node/memory identity.
 | `earlyAllowedRequests` / `allowedRequests` | Count and receipts of attempts that actually reached HTTP before the first block. |
 | `observedBeforePopup` (Chromium) | Whether native blocking was confirmed before the Popup command; confirmation is not a gate for that command. |
 
-If the first attempt is blocked, DNR may already have worked earlier. This is not
-an exact engine-ready timestamp or a guarantee about traffic before observation.
-An early allowed request remains visible in JSON (and a Chromium test annotation);
-there is deliberately no invented latency or zero-leakage CI threshold. The
-functional test fails if no native block is observed or the proof is inconsistent.
-A green measurement is not a claim that every startup navigation was protected.
+The test requires `firstAttemptBlocked=true` and `earlyAllowedRequests=0`.
+JSON and the test annotation retain any early HTTP receipts on failure.
+Timings still describe the observed navigation and browser setup overhead.
 Compare the DNR upper bound with `launchToFirstReplyMs` and
 `launchToPopupReadyMs` only within the same Chromium run and comparable machines.
 Firefox does not claim a true native Popup timing from its packaged probe tab.
