@@ -31,6 +31,7 @@ test('Manual Hardcore Focus survives two full Chrome process restarts and comple
       let value;
       await expect.poll(async () => {
         value = await readValue();
+        evidence.lastObservation = { phase: message, value };
         try { accept(value); return true; }
         catch (error) { evidence.lastPendingAssertion = String(error); return false; }
       }, { message, timeout, intervals: [250] }).toBe(true);

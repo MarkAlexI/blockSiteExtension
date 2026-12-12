@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { requireFocusRestartState, requireFocusRestartCompletion, requireFocusRestartCycle,
   requireFocusRestartActivity, focusRestartDeliveries } from '../e2e/focus-restart-evidence.mjs';
 import { createDnrRuleFactory, assignDnrRulePriorities } from '../rules/dnrRuleFactory.js';
+import { createNativeActivityLog } from '../e2e/native-activity.mjs';
 
 // Constructed receipts validate the acceptance oracle, not native Chrome.
 function receipt() {
@@ -38,6 +39,40 @@ function receipt() {
     exit: { pid: 11, exitCode: 0, signalCode: null, observedAt: 1500 }, launchedAt: 9500 };
   return { before, active, completed, activity, cycle };
 }
+
+// Chromium Action::count_ starts at zero for live records. Parse the same
+// native source/category/arguments format before exercising the Focus oracle.
+// This is a stream model, not a newly executed native browser receipt.
+function rawReceipt({ callbacks = 1, count = 0 } = {}) {
+  const e = receipt(), id = 'a'.repeat(32);
+  for (const state of [e.before, e.active, e.completed]) {
+    state.extensionId = id; state.baseUrl = `chrome-extension://${id}/`;
+    for (const rule of state.dnr) rule.action.redirect.url = rule.action.redirect.url.replace('owned', id);
+  }
+  const logger = createNativeActivityLog({ now: () => 121001 });
+  const line = (category, api, args, value) =>
+    `[12:34:1212/110424.785000:VERBOSE1:chrome/browser/extensions/activity_log/activity_log.cc:777] ACTION ID=-1 EXTENSION ID=${id} CATEGORY=${category} API=${api} ARGS=${JSON.stringify(args)} COUNT=${value}\n`;
+  logger.push(line('api_call', 'alarms.getAll', [], 0));
+  for (let i = 0; i < callbacks; i++) logger.push(line('api_event_callback', 'alarms.onAlarm',
+    [{ name: 'end_focus_session', scheduledTime: e.before.focusSession.focusEndTime, persistAcrossSessions: true }], count));
+  logger.finish(); e.activity = logger.snapshot(id);
+  return e;
+}
+
+test('Chrome Focus oracle accepts a raw count-zero callback through the native stream parser', () => {
+  const e = rawReceipt();
+  assert.equal(focusRestartDeliveries(e.activity)[0].count, 0);
+  requireFocusRestartCompletion(e.before, e.completed, e.activity);
+});
+
+for (const [name, options] of [
+  ['two raw count-zero callbacks', { callbacks: 2 }],
+  ['a merged count-two callback', { count: 2 }],
+  ['no raw alarm despite a live inventory read', { callbacks: 0 }]
+]) test('Chrome Focus oracle still rejects ' + name, () => {
+  const e = rawReceipt(options);
+  assert.throws(() => requireFocusRestartCompletion(e.before, e.completed, e.activity));
+});
 
 test('Chrome manual Focus acceptance requires active pre-UI process replacement and one native completion', () => {
   const e = receipt();

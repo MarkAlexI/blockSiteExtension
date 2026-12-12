@@ -105,7 +105,9 @@ export function requireFocusRestartCompletion(before, completed, activity) {
   assert.equal(deliveries.length, 1, 'one genuine Chromium completion callback after restart');
   const event = deliveries[0];
   assert.equal(event.extensionId, before.extensionId);
-  assert.equal(event.count, 1, 'the native log must not aggregate duplicate callbacks');
+  // Action::count_ is merged-record metadata and defaults to 0 for live
+  // records. Cardinality comes from the callback records and saved statistic.
+  assert.ok(event.count === 0 || event.count === 1, 'native action is raw or represents one stored record');
   assert.equal(event.args[0].scheduledTime, before.focusSession.focusEndTime);
   assert.ok(event.args[0].periodInMinutes == null, 'Focus completion is a one-shot native alarm');
   assert.ok(Number.isFinite(event.at) && event.at >= before.focusSession.focusEndTime - 1000,
