@@ -192,7 +192,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **132 = 115 core + 14 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **133 = 115 core + 15 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
@@ -239,6 +239,29 @@ setup shared by cold import/startup/browser-update, repeated active Hardcore
 Focus initialization, repair of one missing alarm and isolated alarm-read
 failure. These checks do not claim full-process restart, first-install Popup,
 complete conditional-alarm inventory or physical device sleep/wake coverage.
+
+Scenario 134 (`focus-restart-native.spec.mjs`) starts a two-minute manual
+Hardcore session through the packaged Popup reader. It closes every extension
+view before each of two normal full-process restarts, keeping an ordinary
+loopback control tab. Read-only MV3 evaluations before UI check the original
+session and deadline, paid credentials, native DNR conditions/actions, complete
+periodic/conditional alarm inventory and exact inactive 123417/43991 ms budgets.
+Active restoration is mandatory; a completed session cannot pass that phase.
+
+Chromium's native ActivityLog stderr stream must observe the read-only alarm
+inventory and one real `alarms.onAlarm` completion callback at the inherited
+deadline. Natural completion restores Focus-only HTTP access, retains Basic
+protection and increments statistics once. The second process restart checks
+completed state before UI and no replay after readers reopen. No reseed,
+reconcile, Stop, clock change, test alarm or application handler call repairs
+the state after restart. CDP remains attached; this is not an idle-wake test.
+The oracle checks the real compiler's Basic transition: reason returns to
+`always` and the one remaining rule's native priority becomes 100. A production
+factory/ranking control and negative priority control cover that distinction.
+The new case has a fixed 210-second budget for two real Focus minutes, both
+existing 8-second closed intervals and native setup/cleanup. The global 120s,
+existing test deadlines and zero retries are unchanged. It runs in lifecycle;
+the accepted macOS smoke inventory remains 24 per architecture.
 
 
 Scenario 116 measures forty distinct custom redirects with real held HTTP

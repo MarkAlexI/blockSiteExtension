@@ -28,7 +28,7 @@ test('long expiry and idle-alarm scenarios keep their native tests in the lifecy
   const lifecycle = selectTestFiles('lifecycle');
   for (const file of ['scheduled-expiry.spec.mjs', 'idle-native.spec.mjs', 'alarm-batch-native.spec.mjs',
     'cold-message-native.spec.mjs', 'startup-restore-native.spec.mjs', 'startup-responsiveness.spec.mjs',
-    'fresh-install-popup.spec.mjs']) assert.ok(lifecycle.includes(file), file);
+    'fresh-install-popup.spec.mjs', 'focus-restart-native.spec.mjs']) assert.ok(lifecycle.includes(file), file);
 });
 
 test('an invalid group fails instead of silently selecting an incomplete suite', () => {

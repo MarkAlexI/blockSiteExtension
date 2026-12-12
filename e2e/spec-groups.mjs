@@ -44,6 +44,7 @@ export const testFiles = Object.freeze([
   'popup-tab-target.spec.mjs',
   'pro-feedback.spec.mjs',
   'startup-restore-native.spec.mjs',
+  'focus-restart-native.spec.mjs',
   'overdue.spec.mjs',
   'startup-responsiveness.spec.mjs',
   'fresh-install-popup.spec.mjs',
@@ -58,6 +59,7 @@ const lifecycleFiles = new Set([
   'alarm-batch-native.spec.mjs',
   'cold-message-native.spec.mjs',
   'startup-restore-native.spec.mjs',
+  'focus-restart-native.spec.mjs',
   'startup-responsiveness.spec.mjs',
   'fresh-install-popup.spec.mjs',
   'mutation-recovery.spec.mjs'
