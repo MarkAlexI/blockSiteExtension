@@ -2030,3 +2030,32 @@ Oracle/unit checks and listing are not native acceptance. Record the actual
 headed CI result for 135 before claiming browser coverage. See the current
 [Chrome alarm persistence contract](https://developer.chrome.com/docs/extensions/reference/api/alarms#persistence)
 and the historical [startup discussion](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/QjuCv-LRK2c/m/qYx70RYhAwAJ).
+
+## FQDN ports and native URL serialization (136)
+
+The URL-safety file now includes a serialization scenario with five filters
+and twenty declared cases: domain-label boundaries, DNS trailing dots,
+literal paths, `%2F` and `%252F`. Every case first reaches real HTTP with no
+Basic rule. Armed rows require eleven blocks before HTTP and nine fresh
+HTTP/DOM identities. Five removal controls must reach HTTP again; exact
+inactive 123417/43991 ms budgets remain.
+
+Its scoped `@native-url-serialization` tag maps the owned fixture hostnames
+with and without a final DNS dot to loopback. Test documents use the real
+HTTP server, not route fulfillment. Production compiler/matcher modules are
+imported from the installed runtime. The literal filter contract is retained:
+domain-only rules cover the dot alias; path rules keep the dot and non-default
+port. No path is decoded before compilation or matching.
+
+This caught a production classifier defect: a bare `host.:port/path` looked
+like an unsupported scheme, so DNR synchronization excluded it before the
+compiler. The classifier now accepts one optional final hostname dot before
+the port. Unsupported schemes, protected domains and double-final-dot inputs
+retain their existing guards. Saved rules and filter semantics are preserved.
+
+```sh
+xvfb-run -a npx playwright test url-safety.spec.mjs --grep 'URL serialization:'
+```
+
+The test runs in core. Unit/model/loopback transport checks do not establish
+native Chromium acceptance; record its actual hosted browser result.

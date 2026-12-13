@@ -165,6 +165,10 @@ export class ExtensionHarness {
         // This dedicated scenario cannot contact the production license host.
         ...(persistentInstall ?
           ['--host-resolver-rules=MAP *.bd-e2e.test 127.0.0.1, MAP blockdistraction.com ~NOTFOUND'] : []),
+        ...(this.testInfo.tags.includes('@native-url-serialization') ? [
+          '--host-resolver-rules=MAP *.bd-e2e.test 127.0.0.1, MAP *.bd-e2e.test. 127.0.0.1, MAP blockdistraction.com ~NOTFOUND',
+          '--no-proxy-server'
+        ] : []),
         ...(process.env.BD_E2E_DISABLE_GPU === '1' ? ['--disable-gpu'] : [])]
     };
     // Native-locale scenarios and macOS acceptance finish the first native
