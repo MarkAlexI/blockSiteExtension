@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { requireStartupPeriodicAlarms } from './startup-gate-evidence.mjs';
+import { nativeStorageWrite } from './native-activity.mjs';
 
 // Read-only evaluation in the discovered MV3 worker. No packaged view,
 // application message, initialization call or alarm repair is performed.
@@ -112,4 +113,45 @@ export function requireFocusRestartCompletion(before, completed, activity) {
   assert.ok(event.args[0].periodInMinutes == null, 'Focus completion is a one-shot native alarm');
   assert.ok(Number.isFinite(event.at) && event.at >= before.focusSession.focusEndTime - 1000,
     'native completion belongs to the original deadline');
+}
+
+// An expired stored session can be recovered by startup reconciliation before
+// an old alarm callback arrives. Count the saved transition, not a prescribed
+// ordering of onStartup and onAlarm. Both paths must remain idempotent.
+export function requireFocusOfflineActivity(before, activity, { completion = true } = {}) {
+  requireFocusRestartActivity(activity, before.extensionId);
+  const writes = activity.events.filter(event => {
+    const write = nativeStorageWrite(event);
+    return write?.area === 'local' && Object.hasOwn(write.values, 'focusSession');
+  });
+  assert.equal(writes.length, completion ? 1 : 0, 'one recovery write, no second-process replay or transient reactivation');
+  for (const event of writes) {
+    assert.equal(event.extensionId, before.extensionId);
+    assert.ok(event.count === 0 || event.count === 1, 'unmerged native recovery write');
+    assert.ok(Number.isFinite(event.at) && event.at >= before.focusSession.focusEndTime,
+      'recovery write follows the original deadline');
+    assert.deepEqual(nativeStorageWrite(event).values.focusSession,
+      { focusActive: false, focusEndTime: 0, isHardcore: false, focusMode: 'blacklist' },
+      'the only native Focus write is the complete inactive state');
+  }
+  const callbacks = focusRestartDeliveries(activity);
+  assert.ok(callbacks.length <= (completion ? 1 : 0), 'no duplicate or replayed completion callback');
+  for (const event of callbacks) {
+    assert.equal(event.extensionId, before.extensionId);
+    assert.ok(event.count === 0 || event.count === 1);
+    assert.equal(event.args[0].scheduledTime, before.focusSession.focusEndTime);
+    assert.ok(event.args[0].periodInMinutes == null, 'one-shot completion callback');
+    assert.ok(Number.isFinite(event.at) && event.at >= before.focusSession.focusEndTime);
+  }
+}
+
+export function requireFocusOfflineRecovery(before, restored, cycle, activity) {
+  requireFocusRestartState(before, before, { active: true });
+  requireFocusRestartState(before, restored, { active: false, restarted: true });
+  requireFocusRestartCycle(before, restored, cycle);
+  assert.ok(cycle.exit.observedAt < before.focusSession.focusEndTime,
+    'owned browser fully exits while the original session is still active');
+  assert.ok(cycle.launchedAt >= before.focusSession.focusEndTime + 1000,
+    'the original deadline passes during the fully closed browser interval');
+  requireFocusOfflineActivity(before, activity);
 }

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { requireFocusRestartState, requireFocusRestartCompletion, requireFocusRestartCycle,
-  requireFocusRestartActivity, focusRestartDeliveries } from '../e2e/focus-restart-evidence.mjs';
+  requireFocusRestartActivity, focusRestartDeliveries, requireFocusOfflineRecovery,
+  requireFocusOfflineActivity } from '../e2e/focus-restart-evidence.mjs';
 import { createDnrRuleFactory, assignDnrRulePriorities } from '../rules/dnrRuleFactory.js';
 import { createNativeActivityLog } from '../e2e/native-activity.mjs';
 
@@ -58,6 +59,80 @@ function rawReceipt({ callbacks = 1, count = 0 } = {}) {
   logger.finish(); e.activity = logger.snapshot(id);
   return e;
 }
+
+function offlineReceipt({ alarm = false } = {}) {
+  const e = rawReceipt({ callbacks: alarm ? 1 : 0 });
+  e.cycle.launchedAt = e.before.focusSession.focusEndTime + 1000;
+  e.completed.at = e.cycle.launchedAt + 500;
+  e.activity.events.push({ category: 'api_call', api: 'storage.set', count: 0,
+    extensionId: e.before.extensionId, at: e.completed.at,
+    args: ['local', { focusSession: structuredClone(e.completed.focusSession) }] });
+  return e;
+}
+
+for (const alarm of [false, true]) test(`offline recovery requires one stored transition with alarm delivery=${alarm}`, () => {
+  const e = offlineReceipt({ alarm });
+  requireFocusOfflineRecovery(e.before, e.completed, e.cycle, e.activity);
+});
+
+test('offline oracle accepts count-zero recovery writes through the native parser', () => {
+  const e = offlineReceipt(), log = createNativeActivityLog({ now: () => e.completed.at });
+  for (const event of e.activity.events) log.push(
+    `[12:34:1212/110424.785000:VERBOSE1:chrome/browser/extensions/activity_log/activity_log.cc:777] ACTION ID=-1 EXTENSION ID=${event.extensionId} CATEGORY=${event.category} API=${event.api} ARGS=${JSON.stringify(event.args || [])} COUNT=0\n`);
+  log.finish();
+  requireFocusOfflineRecovery(e.before, e.completed, e.cycle, log.snapshot(e.before.extensionId));
+});
+
+for (const [name, mutate] of [
+  ['browser exits at the deadline', e => { e.cycle.exit.observedAt = e.before.focusSession.focusEndTime; }],
+  ['browser relaunches before the closed deadline margin', e => { e.cycle.launchedAt = e.before.focusSession.focusEndTime + 999; }],
+  ['browser never exits', e => { e.cycle.exit.signalCode = 'SIGSTOP'; }],
+  ['same process survives', e => { e.completed.processId = e.before.processId; }],
+  ['a different profile', e => { e.completed.profile = '/different'; }],
+  ['a surviving session marker', e => { e.completed.session = e.before.session; }],
+  ['an early extension view', e => { e.completed.extensionPages.push(e.before.baseUrl + 'index.html'); }],
+  ['completion has not been saved', e => { e.completed.statistics.successfulFocusSessions--; }],
+  ['completion is counted twice', e => { e.completed.statistics.successfulFocusSessions++; }],
+  ['stored Focus remains active', e => { e.completed.focusSession = e.before.focusSession; }],
+  ['Focus DNR remains installed', e => { e.completed.dnr = e.before.dnr; }],
+  ['Basic protection disappears', e => { e.completed.dnr = []; }],
+  ['fractional budgets reset', e => { e.completed.dailyRuleUsage.usageRemaindersMs['21:general'] = 0; }],
+  ['completion alarm survives', e => { e.completed.alarms.push(e.before.alarms[2]); }],
+  ['no native recovery write despite a saved counter', e => { e.activity.events.pop(); }],
+  ['two native recovery writes', e => { e.activity.events.push(structuredClone(e.activity.events.at(-1))); }],
+  ['transient active write before recovery', e => { const event = structuredClone(e.activity.events.at(-1)); event.args[1].focusSession = e.before.focusSession; e.activity.events.unshift(event); }],
+  ['only a partial inactive state', e => { delete e.activity.events.at(-1).args[1].focusSession.isHardcore; }],
+  ['write from another extension', e => { e.activity.events.at(-1).extensionId = 'other'; }],
+  ['merged duplicate native writes', e => { e.activity.events.at(-1).count = 2; }],
+  ['write before the deadline', e => { e.activity.events.at(-1).at = e.before.focusSession.focusEndTime - 1; }],
+  ['write to sync instead of local', e => { e.activity.events.at(-1).args[0] = 'sync'; }],
+  ['missing native positive control', e => { e.activity.events.shift(); }],
+  ['incomplete native history', e => { e.activity.errors.push('overflow'); }]
+]) test('offline recovery rejects ' + name, () => {
+  const e = offlineReceipt(); mutate(e);
+  assert.throws(() => requireFocusOfflineRecovery(e.before, e.completed, e.cycle, e.activity));
+});
+
+test('another browser startup has no new Focus transition or completion callback', () => {
+  const e = offlineReceipt(); e.activity.events.pop();
+  requireFocusOfflineActivity(e.before, e.activity, { completion: false });
+});
+
+for (const kind of ['write', 'alarm']) test('second-startup activity rejects replayed ' + kind, () => {
+  const e = offlineReceipt({ alarm: kind === 'alarm' });
+  if (kind === 'alarm') e.activity.events.pop();
+  assert.throws(() => requireFocusOfflineActivity(e.before, e.activity, { completion: false }));
+});
+
+for (const [name, mutate] of [
+  ['duplicate deliveries', e => { e.activity.events.push(structuredClone(e.activity.events[1])); }],
+  ['another deadline', e => { e.activity.events[1].args[0].scheduledTime++; }],
+  ['another extension', e => { e.activity.events[1].extensionId = 'other'; }],
+  ['a periodic completion', e => { e.activity.events[1].args[0].periodInMinutes = 1; }]
+]) test('offline recovery rejects ' + name, () => {
+  const e = offlineReceipt({ alarm: true }); mutate(e);
+  assert.throws(() => requireFocusOfflineRecovery(e.before, e.completed, e.cycle, e.activity));
+});
 
 test('Chrome Focus oracle accepts a raw count-zero callback through the native stream parser', () => {
   const e = rawReceipt();

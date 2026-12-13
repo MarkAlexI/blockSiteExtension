@@ -2000,3 +2000,33 @@ BD_E2E_GROUP=lifecycle xvfb-run -a npx playwright test fresh-install-popup.spec.
 The launch-order and worker-state tests exercise the early hook and the
 production rule mutation with modeled browser APIs. The headed scenario
 provides the toolbar and network evidence.
+
+## Manual Focus expiry while Chrome is closed (135)
+
+The second test in `focus-restart-native.spec.mjs` starts a real one-minute
+Hardcore Focus session, proves native blocking and closes the owned Chrome
+process normally before its original deadline. The same profile is relaunched
+after the deadline has passed with no browser process running. Before opening
+Popup or Options, read-only MV3 observations require one saved completion,
+unchanged exact inactive budgets, the complete alarm inventory and Basic DNR.
+The Focus-only origin must then receive HTTP while the Basic origin stays
+blocked. A second full process restart and both readers must retain the single
+completion without another Focus write or completion callback.
+
+Native ActivityLog must contain exactly one complete inactive Focus write in
+the recovery process and none in the following process. An old one-shot alarm
+callback may arrive once or may be cleared by startup reconciliation; neither
+ordering substitutes for the saved state and statistic. Transient activation,
+duplicate writes/callbacks, another deadline and missing log controls fail.
+The existing 210-second per-file bound, retries=0 and CI groups are unchanged.
+This covers a clean persistent-profile restart, separately from paused-process
+scenario 39, active restoration 134, idle unload, crash and device sleep.
+
+```sh
+BD_E2E_GROUP=lifecycle xvfb-run -a npx playwright test focus-restart-native.spec.mjs
+```
+
+Oracle/unit checks and listing are not native acceptance. Record the actual
+headed CI result for 135 before claiming browser coverage. See the current
+[Chrome alarm persistence contract](https://developer.chrome.com/docs/extensions/reference/api/alarms#persistence)
+and the historical [startup discussion](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/QjuCv-LRK2c/m/qYx70RYhAwAJ).
