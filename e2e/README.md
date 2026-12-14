@@ -1,5 +1,17 @@
 # BlockDistraction Chromium E2E **5.7.9**
 
+## Native special URL encoding scenario 138
+
+Four differential phases compare literal/encoded pipe and plus, separators and
+double encoding. All navigation attempts execute independently of the model.
+The production predicate and compiled selector receive the browser's captured
+tabs.url representation; original typed input is diagnostic only. Each phase
+also has an independent Basic positive control, unrelated-path negative control
+and two real API deletion controls. Across four phases: 80 attempts; native
+block/HTTP counts are observed per browser. Exact inactive budgets and the
+unrelated rule persist. Uses the existing reserved HTTP fixture, without route
+fulfillment. The caret before the port retains advanced DNR syntax explicitly.
+
 ## Native URL canonicalization scenario 137
 
 Four phases exercise Unicode and punycode targets, literal and percent-encoded
@@ -205,7 +217,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **136 = 117 core + 16 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **137 = 118 core + 16 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,

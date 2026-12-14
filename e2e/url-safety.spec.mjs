@@ -2,7 +2,8 @@ import { test } from './fixtures.mjs';
 import { urlSafetyScenarios } from './url-safety-scenarios.mjs';
 import { urlSerializationScenarios } from './url-serialization-scenarios.mjs';
 import { urlCanonicalizationScenarios } from './url-canonicalization-scenarios.mjs';
+import { urlSpecialEncodingScenarios } from './url-special-encoding-scenarios.mjs';
 
-for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios]) {
+for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios, ...urlSpecialEncodingScenarios]) {
   test(scenario.title, { tag: scenario.tags || [] }, async ({ extension }) => scenario.run(extension));
 }
