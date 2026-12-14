@@ -2,7 +2,7 @@
 
 ## Current release target - 5.7.9
 
-Inventory: **135 = 116 core + 16 lifecycle + 1 overdue + 2 upgrade**.
+Inventory: **136 = 117 core + 16 lifecycle + 1 overdue + 2 upgrade**.
 The recent case targets actual 5.6.9 → 5.7.9; the 5.4.14 case is retained.
 URL identity and precedence scenarios 88/89 belong to core. Both macOS smoke
 sets remain 24 scenarios each. Serial execution, zero retries, deadlines and
