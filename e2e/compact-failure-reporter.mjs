@@ -9,9 +9,10 @@ const stepPath = step => {
   for (let current = step; current && titles.length < 16; current = current.parent) titles.unshift(short(current.title, 400));
   return titles;
 };
-const nativeEvidenceNames = new Set(['native-process-startup-failure', 'native-cdp-setup-failure', 'native-pages-before-cdp']);
+const nativeEvidenceNames = new Set(['native-process-startup-failure', 'native-cdp-setup-failure', 'native-pages-before-cdp',
+  'native-i18n-worker', 'native-i18n-final']);
 function nativeEvidence(attachments = []) {
-  return attachments.filter(item => nativeEvidenceNames.has(item.name)).slice(-3).map(item => {
+  return attachments.filter(item => nativeEvidenceNames.has(item.name)).slice(-5).map(item => {
     const entry = {name: item.name};
     if (item.contentType !== 'application/json' || !Buffer.isBuffer(item.body)) return {...entry, omitted: 'no inline JSON'};
     if (item.body.length > 65536) return {...entry, bytes: item.body.length, omitted: 'JSON exceeds 64 KiB'};

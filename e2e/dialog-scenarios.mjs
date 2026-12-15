@@ -12,8 +12,14 @@ async function poll(read, check, label) {
 const press = (page, key) => page.keyboard ? page.keyboard.press(key) : page.press(key);
 const focus = (page, selector) => page.evaluate(selector => document.querySelector(selector).focus(), selector);
 async function activate(page, selector, key = 'Enter') { await focus(page, selector); await press(page, key); }
-async function namedDialog(page, selector, name) {
-  if (page.getByRole) assert.equal(await page.getByRole('dialog', { name, exact: true }).count(), 1);
+export async function namedDialog(page, selector, name) {
+  assert.ok(typeof name === 'string' && name.trim().length > 0,
+    `Native i18n returned an empty expected dialog name for ${selector}`);
+  if (page.getByRole) {
+    const dialog = page.getByRole('dialog', { name, exact: true }).and(page.locator(selector));
+    await poll(() => dialog.count(), count => count === 1,
+      `Expected exactly one visible dialog ${selector} with accessible name ${JSON.stringify(name)}`);
+  }
   else assert.equal(await (await page.element(selector)).getAccessibleName(), name);
 }
 const message = (page, key) => page.evaluate(key => chrome.i18n.getMessage(key), key);

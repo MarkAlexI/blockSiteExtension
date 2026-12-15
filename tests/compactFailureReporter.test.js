@@ -129,6 +129,38 @@ test('owned native startup evidence survives in the compact report while unrelat
   assert.doesNotMatch(readFileSync(f.outputFile, 'utf8'), /excluded-state-payload|excluded-image-bytes/);
 });
 
+test('native worker and page catalog failures survive without the full browser trace', t => {
+  const f = fixture(t), {reporter: r, target, result} = f;
+  const names = ['native-process-startup-failure', 'native-cdp-setup-failure', 'native-pages-before-cdp',
+    'native-i18n-worker', 'native-i18n-final'];
+  result.attachments = names.map(name => ({name, contentType: 'application/json',
+    body: Buffer.from(JSON.stringify({messages: {header: '', deletebtn: ''}, source: name}))}));
+  result.attachments.push({name: 'final-extension-state', contentType: 'application/json',
+    body: Buffer.from('{"key":"excluded-license-payload"}')});
+  r.onTestBegin(target, result);r.onTestEnd(target, result);r.onEnd({status: 'failed'});
+  const evidence = f.read().failures[0].nativeEvidence;
+  assert.deepEqual(evidence.map(item => item.name), names);
+  assert.deepEqual(evidence.at(-1).value.messages, {header: '', deletebtn: ''});
+  assert.doesNotMatch(readFileSync(f.outputFile, 'utf8'), /excluded-license-payload/);
+});
+
+test('oversized or invalid native catalog evidence remains bounded and cannot change the test status', t => {
+  const f = fixture(t), {reporter: r, target, result} = f;
+  result.attachments = [
+    {name: 'native-i18n-worker', contentType: 'application/json', body: Buffer.alloc(65537, 120)},
+    {name: 'native-i18n-final', contentType: 'application/json', body: Buffer.from('invalid JSON')}
+  ];
+  r.onTestBegin(target, result);r.onTestEnd(target, result);
+  assert.equal(r.onEnd({status: 'failed'}), undefined);
+  const report = f.read();
+  assert.equal(report.status, 'failed');
+  assert.equal(report.failures[0].status, 'timedOut');
+  assert.deepEqual(report.failures[0].nativeEvidence, [
+    {name: 'native-i18n-worker', bytes: 65537, omitted: 'JSON exceeds 64 KiB'},
+    {name: 'native-i18n-final', omitted: 'invalid JSON'}
+  ]);
+});
+
 test('native evidence does not read attachment paths or accept oversized and malformed JSON', t => {
   const f = fixture(t), {reporter: r, target, result} = f;
   result.attachments = [

@@ -1,5 +1,6 @@
 import { test } from './fixtures.mjs';
 import { dialogScenarios } from './dialog-scenarios.mjs';
 for (const scenario of dialogScenarios) {
-  test(scenario.title, async ({ extension }) => scenario.run(extension));
+  // These assertions require the real native catalog before install UI cleanup.
+  test(scenario.title, { tag: '@native-i18n' }, async ({ extension }) => scenario.run(extension));
 }
