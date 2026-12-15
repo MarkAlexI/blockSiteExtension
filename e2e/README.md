@@ -1,5 +1,18 @@
 # BlockDistraction Chromium E2E **5.7.9**
 
+## Native URL boundary scenario 139
+
+Scenario 139 carries its unique visit marker in the path, preserving absent
+queries, explicit empty `?`/`#`, and fragments. Four phases cover final `^`,
+`^|`, a caret separator between path parts, and literal `%5E` versus `%255E`.
+Every run performs 100 unconditional native visits: 46 unarmed preflights,
+46 armed visits, and 8 rule-removal controls. The production predicate and
+compiled selector consume captured `tabs.url`; independent positive/negative
+controls, zero-length end matches, fresh HTTP/DOM UUIDs and exact inactive
+budgets are required. Chromium uses real loopback HTTP and Firefox uses its
+real HTTP proxy; document requests are never fulfilled by a Playwright route.
+
+
 ## Native special URL encoding scenario 138
 
 Four differential phases compare literal/encoded pipe and plus, separators and
@@ -217,7 +230,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **137 = 118 core + 16 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **138 = 119 core + 16 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
