@@ -4,7 +4,8 @@ import { urlSerializationScenarios } from './url-serialization-scenarios.mjs';
 import { urlCanonicalizationScenarios } from './url-canonicalization-scenarios.mjs';
 import { urlBoundaryScenarios } from './url-boundary-scenarios.mjs';
 import { urlSpecialEncodingScenarios } from './url-special-encoding-scenarios.mjs';
+import { urlIpv4Scenarios } from './url-ipv4-scenarios.mjs';
 
-for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios, ...urlSpecialEncodingScenarios, ...urlBoundaryScenarios]) {
+for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios, ...urlSpecialEncodingScenarios, ...urlBoundaryScenarios, ...urlIpv4Scenarios]) {
   test(scenario.title, { tag: scenario.tags || [] }, async ({ extension }) => scenario.run(extension));
 }
