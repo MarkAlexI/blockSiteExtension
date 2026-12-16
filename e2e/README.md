@@ -1,5 +1,16 @@
 # BlockDistraction Chromium E2E **5.7.9**
 
+## Native IPv6 loopback scenario 141
+
+Five rule spellings and seven URL spellings cover expanded, zero-padded,
+compressed and embedded-IPv4 forms of ::1. Every run performs 110 visits:
+50 unarmed preflights, 50 armed visits, and 10 removal controls. Require
+40 blocks before HTTP and 70 fresh HTTP/DOM identities. Every allowed numeric
+document must traverse a real IPv6 socket. Two listeners share one owned port:
+::1 serves IPv6, while 127.0.0.1 serves Chromium's existing DNS controls.
+Firefox's two .test controls retain its offline proxy. Native tabs.url,
+production matchers, duplicate rejection and exact inactive budgets are checked.
+
 ## Native numeric IPv4 scenario 140
 
 Seven rule spellings and ten URL spellings cover compact, integer, hexadecimal,
@@ -242,7 +253,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **139 = 120 core + 16 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **140 = 121 core + 16 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
