@@ -1,4 +1,16 @@
-# BlockDistraction Chromium E2E **5.7.9**
+# BlockDistraction Chromium E2E **5.7.10**
+
+## Native control-character URL scenario 144
+
+Four rule spellings and eighteen URL cases distinguish literal TAB/LF/CR stripping
+from encoded %09/%0A/%0D paths, including controls inside the HTTP scheme,
+double encoding, hostname TAB, URL padding and query
+controls. Require 152 native visits, 18 blocks before HTTP, 134 fresh HTTP/DOM
+identities and four rejected canonical aliases. Expected serialization is explicit
+corpus data; production matchers consume captured native tabs.url with only the
+unique marker replaced. Inactive Daily Limit budgets and remainders stay exact.
+The existing offline Firefox proxy and Chromium loopback DNS mapping are retained;
+Playwright document route fulfillment is not used.
 
 ## Native backslash URL scenario 143
 
@@ -277,7 +289,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **142 = 123 core + 16 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **143 = 124 core + 16 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
@@ -291,7 +303,7 @@ module/context/native-i18n barriers and closes that connection before cleanup.
 It does not change scenario retries, deadlines, production code or idle/cold
 observers. Base4748399 passed both macOS architectures in its own CI.
 
-The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.9.
+The upgrade group retains 5.4.14 and targets actual 5.6.9 → 5.7.10.
 The recent source is release commit `a34bc0cc203012a4b18d1740705f87b5e2b69a04`.
 Both cases retain saved budgets, fresh Options readiness, the original Focus
 session deadline and their Stop/completion-sound controls. Existing saved
