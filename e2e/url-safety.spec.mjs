@@ -7,7 +7,8 @@ import { urlSpecialEncodingScenarios } from './url-special-encoding-scenarios.mj
 import { urlIpv4Scenarios } from './url-ipv4-scenarios.mjs';
 import { urlIpv6Scenarios } from './url-ipv6-scenarios.mjs';
 import { urlAuthorityScenarios } from './url-authority-scenarios.mjs';
+import { urlBackslashScenarios } from './url-backslash-scenarios.mjs';
 
-for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios, ...urlSpecialEncodingScenarios, ...urlBoundaryScenarios, ...urlIpv4Scenarios, ...urlIpv6Scenarios, ...urlAuthorityScenarios]) {
+for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios, ...urlSpecialEncodingScenarios, ...urlBoundaryScenarios, ...urlIpv4Scenarios, ...urlIpv6Scenarios, ...urlAuthorityScenarios, ...urlBackslashScenarios]) {
   test(scenario.title, { tag: scenario.tags || [] }, async ({ extension }) => scenario.run(extension));
 }

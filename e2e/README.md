@@ -1,5 +1,17 @@
 # BlockDistraction Chromium E2E **5.7.9**
 
+## Native backslash URL scenario 143
+
+Four rule spellings and twelve URL cases distinguish raw path separators,
+backslash-style HTTP input, repeated separators, encoded %5C, double-encoded
+%255C, encoded slashes and backslashes inside queries. Require 104 native visits,
+14 blocks before HTTP, 90 fresh HTTP/DOM identities and four rejected aliases.
+Expected serialized URLs are declared independently; production matchers consume
+captured native tabs.url with only the unique path marker replaced. Inactive
+Daily Limit budgets and exact remainders survive additions, duplicates and removal.
+Fixture transport remains offline HTTP proxy in Firefox and real loopback HTTP
+behind Chromium DNS mapping, without Playwright document route fulfillment.
+
 ## Native URL authority scenario 142
 
 Four rule spellings and twelve URL cases distinguish actual hostnames from
@@ -265,7 +277,7 @@ Firefox DNR startup-cache issue 2006233 need separate tests.
 
 Scenario 90 checks production Whitelist validation, canonical duplicate rejection,
 unrelated query text, native blocking and unchanged Focus path/port scope.
-Inventory is **141 = 122 core + 16 lifecycle + 1 overdue + 2 upgrade**;
+Inventory is **142 = 123 core + 16 lifecycle + 1 overdue + 2 upgrade**;
 macOS smoke remains 24 per architecture.
 
 Scenario 46 freezes its spent budget after native tab removal, DNR enforcement,
