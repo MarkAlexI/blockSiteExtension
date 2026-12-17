@@ -1,4 +1,15 @@
-# BlockDistraction Chromium E2E **5.7.10**
+# BlockDistraction Chromium E2E **5.7.11**
+
+## Native C0 URL padding scenario 145
+
+Five rule spellings and sixteen URL cases separate ignored C0 padding from
+encoded controls inside paths, double encoding, DEL, foreign hosts and queries.
+Require 170 native visits, 30 blocks before HTTP, 140 fresh HTTP/DOM identities,
+five rejected canonical aliases and an unchanged inactive Daily Limit budget.
+Padding-only input must be rejected without installing a filter. Trailing DEL
+remains encoded; the existing substring rule for `left` still matches `left%7F`.
+The native tabs.url projection and independent positive/negative controls remain
+mandatory. This extends the existing real HTTP fixture, without document routes.
 
 ## Native control-character URL scenario 144
 
