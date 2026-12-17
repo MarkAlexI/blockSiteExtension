@@ -6,7 +6,8 @@ import { urlBoundaryScenarios } from './url-boundary-scenarios.mjs';
 import { urlSpecialEncodingScenarios } from './url-special-encoding-scenarios.mjs';
 import { urlIpv4Scenarios } from './url-ipv4-scenarios.mjs';
 import { urlIpv6Scenarios } from './url-ipv6-scenarios.mjs';
+import { urlAuthorityScenarios } from './url-authority-scenarios.mjs';
 
-for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios, ...urlSpecialEncodingScenarios, ...urlBoundaryScenarios, ...urlIpv4Scenarios, ...urlIpv6Scenarios]) {
+for (const scenario of [...urlSafetyScenarios, ...urlSerializationScenarios, ...urlCanonicalizationScenarios, ...urlSpecialEncodingScenarios, ...urlBoundaryScenarios, ...urlIpv4Scenarios, ...urlIpv6Scenarios, ...urlAuthorityScenarios]) {
   test(scenario.title, { tag: scenario.tags || [] }, async ({ extension }) => scenario.run(extension));
 }
