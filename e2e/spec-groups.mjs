@@ -2,6 +2,7 @@
 // in isolated jobs; native timers remain serial inside each job.
 export const testFiles = Object.freeze([
   'dialogs.spec.mjs',
+  'close-behavior.spec.mjs',
   'rule-pack-telemetry.spec.mjs',
   'url-safety.spec.mjs',
   'navigation-chain.spec.mjs',

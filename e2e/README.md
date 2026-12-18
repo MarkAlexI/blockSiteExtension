@@ -1,5 +1,29 @@
 # BlockDistraction Chromium E2E **5.7.11**
 
+## Native close behavior (146, 147)
+
+Scenario 146 drives the production Rule Packs/schedule dialogs, a test-only
+native popover, trusted Escape and exact focus return. Where the browser exposes
+CloseWatcher, it also creates two test-only custom closers before the first
+user input in a new document: one Escape closes that group. Earlier interaction
+can leave extra activation allowance, so a reused document is not this control. On
+Firefox 128 the API diagnostic is explicitly unsupported; native dialog behavior
+still has to pass. A real WebCrypto result is held after completion, cancelled,
+then released after a new password prompt has a fresh draft. The old result must
+not authorize deletion, erase that draft or close the new prompt. Removing the
+opener separately requires focus to return to Add rule.
+
+Scenario 147 uses a genuine action Popup and XTEST pointer, typing and Escape.
+It requires one native view, trusted Delete clicks, unchanged rules/password
+state, and an empty prompt on reopen. It reports modal-only and whole-surface
+browser dismissal separately: a destroyed Popup cannot claim in-document focus
+restoration. These are Linux headed desktop tests, not Android Back tests.
+
+Run Firefox with `node runner.mjs --headed --filter=146` and `--filter=147`.
+Chromium uses `close-behavior.spec.mjs` in the existing required core group.
+Firefox 128 also requires both bodies. Existing deadlines/retries remain intact.
+No CloseWatcher handler or popover is added to the shipped extension.
+
 ## Native C0 URL padding scenario 145
 
 Five rule spellings and sixteen URL cases separate ignored C0 padding from
