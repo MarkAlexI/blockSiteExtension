@@ -49,9 +49,12 @@ export const closeBehaviorScenarios = [{
           // any read or constructor call before its first Escape.
           diagnostic = await e.context.newPage();
           const session = await e.context.newCDPSession(diagnostic);
-          const url = new URL('manifest.json', page.url()).href;
+          // Options lives in /options/; the manifest is at the extension root.
+          const url = new URL('/manifest.json', page.url()).href;
           try {
-            await session.send('Page.navigate', { url });
+            const navigation = await session.send('Page.navigate', { url });
+            assert.ok(!navigation.errorText && !navigation.isDownload,
+              'fresh diagnostic navigation: ' + JSON.stringify({ url, ...navigation }));
             await until(async () => {
               try {
                 const reply = await session.send('Runtime.evaluate', { expression: 'location.href === ' + JSON.stringify(url) + " && document.readyState === 'complete'",

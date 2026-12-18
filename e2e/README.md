@@ -22,6 +22,9 @@ restoration. These are Linux headed desktop tests, not Android Back tests.
 Run Firefox with `node runner.mjs --headed --filter=146` and `--filter=147`.
 Chromium uses `close-behavior.spec.mjs` in the existing required core group.
 Firefox 128 also requires both bodies. Existing deadlines/retries remain intact.
+The Chromium spec prepares the window manager and XTEST backend before the
+extension fixture launches. Its no-activation diagnostic opens `/manifest.json`
+at the extension root and rejects CDP navigation errors before polling readiness.
 No CloseWatcher handler or popover is added to the shipped extension.
 
 ## Native C0 URL padding scenario 145
