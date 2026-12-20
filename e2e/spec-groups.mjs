@@ -11,6 +11,7 @@ export const testFiles = Object.freeze([
   'navigation-boundary.spec.mjs',
   'web-accessible-resources.spec.mjs',
   'password-dialog.spec.mjs',
+  'backup-import.spec.mjs',
   'accessibility.spec.mjs',
   'chromium.spec.mjs',
   'recovery.spec.mjs',
