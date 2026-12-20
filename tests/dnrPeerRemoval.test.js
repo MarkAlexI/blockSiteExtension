@@ -46,7 +46,11 @@ async function within(operation, ms = 2000) {
   } finally { clearTimeout(timer); }
 }
 
-test('native registry removal completes when its CDP data-cleanup reply stays pending', async () => {
+test('native registry removal completes when its CDP data-cleanup reply stays pending', async t => {
+  // This case checks promise ordering, not elapsed time. CPU descheduling in
+  // the full suite must not consume its synthetic 100ms registry deadline.
+  // Keep real timers and the separate deadline-failure cases intact.
+  t.mock.timers.enable({ apis: ['Date'], now: 0 });
   const f = fixture();
   await within(f.peers.uninstall('a'));
   assert.equal(f.peers.installed.size, 0);
