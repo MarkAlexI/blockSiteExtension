@@ -10,7 +10,7 @@ const messages = { header: 'Site Blocker', deletebtn: 'Delete', blockingmode_hea
   daily_limit_usage: '7 / 10 min', '@@extension_id': id, '@@ui_locale': 'en', '@@bidi_dir': 'ltr' };
 
 function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacketsOnClose = false,
-  loadedBeforeAttach = false, isolatedContext = false, foreignSession = false, probes = 'reply' } = {}) {
+  loadedBeforeAttach = false, isolatedContext = false, foreignSession = false, probes = 'reply', synchronousClose = false } = {}) {
   const events = [], commands = [], calls = [], attachments = [];
   let moduleLoaded = loadedBeforeAttach, connections = 0;
   const globals = { location: { href: `${origin}/scripts/service_worker.js` }, chrome: {
@@ -116,7 +116,8 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
         this.packet({ method: 'Inspector.workerScriptLoaded' });
         this.packet({ id: 1, result: {} }); this.packet({ id: 2, result: {} });
       }
-      queueMicrotask(() => { events.push(['disconnected']); this.dispatchEvent(new Event('close')); });
+      const closed = () => { events.push(['disconnected']); this.dispatchEvent(new Event('close')); };
+      if (synchronousClose) closed(); else queueMicrotask(closed);
     }
   }
   const readiness = { waitForInstall: true, installReady: { id: 'options' },
@@ -132,6 +133,50 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
 }
 const observe = f => requireWorkerCatalogBeforeCleanup(endpoint, f.readiness,
   { Socket: f.Socket, testInfo: f.testInfo, browserWebSocketDebuggerUrl });
+
+const flushMicrotasks = async () => { for (let index = 0; index < 30; index++) await Promise.resolve(); };
+
+for (const mode of ['open-hang', 'evaluation-hang']) test(`synchronous close preserves the primary timeout (${mode})`, async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const f = fixture({ mode, timeout: 1000, synchronousClose: true });
+  const rejected = assert.rejects(observe(f), error => {
+    assert.equal(error.name, 'Error'); assert.match(error.message, /Native worker catalog prerequisite timed out/);
+    assert.equal(error.nativeReadiness.closed, true); assert.equal(error.nativeReadiness.replied, false);
+    assert.equal(error.nativeReadiness.attempts.length, 1);
+    return true;
+  });
+  await flushMicrotasks(); t.mock.timers.tick(1000); await rejected;
+  assert.deepEqual(f.attachments, [], 'no empty observation may pass into the native i18n gate');
+  assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
+});
+
+test('a closed silent bootstrap followed by a connecting timeout retains both attempts and the original deadline', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const f = fixture({ modes: ['bootstrap-hang', 'open-hang'], probes: 'silent', timeout: 1000, synchronousClose: true });
+  const rejected = assert.rejects(observe(f), error => {
+    assert.match(error.message, /Native worker catalog prerequisite timed out/);
+    const [first, second] = error.nativeReadiness.attempts;
+    assert.equal(error.nativeReadiness.attempts.length, 2);
+    assert.equal(first.opened, true); assert.equal(first.workerMessages, 0); assert.equal(first.receivedMessages, 2);
+    assert.equal(first.closed, true); assert.match(first.error, /bootstrap channel stalled/);
+    assert.equal(second.opened, false); assert.equal(second.closed, true); assert.equal(second.replied, false);
+    assert.equal(second.elapsedMs, second.timeoutMs); assert.equal(second.timeoutMs, 666);
+    return true;
+  });
+  await flushMicrotasks(); t.mock.timers.tick(334); await flushMicrotasks();
+  assert.equal(f.events.filter(event => event[0] === 'connect').length, 2);
+  t.mock.timers.tick(666); await rejected;
+  assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, 0);
+  assert.deepEqual(f.calls, []); assert.deepEqual(f.attachments, []);
+});
+
+test('synchronous close after a real catalog reply still accepts only that reply', async () => {
+  const f = fixture({ synchronousClose: true });
+  assert.equal((await observe(f)).id, id);
+  assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, 1);
+  assert.equal(f.attachments.length, 1);
+  assert.equal(f.attachments[0].label, 'native-worker-i18n-before-cleanup');
+});
 
 test('native catalog waits for module evaluation and targets its real context before cleanup', async () => {
   const f = fixture();

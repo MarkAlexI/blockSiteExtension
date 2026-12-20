@@ -60,6 +60,8 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
     let bootstrapTimer = null;
     let context = null, scriptLoaded = false, runtimeEnabled = false, resumed = false, evaluating = false;
     const diagnostic = () => ({ phase: 'worker-catalog', targetId: target.id, url: target.url,
+      node: process.version, undici: process.versions.undici ?? null,
+      socketReadyState: typeof socket.readyState === 'number' ? socket.readyState : null,
       context, scriptLoaded, runtimeEnabled, resumed, evaluating, replied,
       opened, sessionId, commandsSent, receivedMessages, workerMessages, packets, probes, closed,
       timeoutMs: timeout, elapsedMs: Date.now() - startedAt });
@@ -87,6 +89,9 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
     };
     const timer = setTimeout(() => {
       const error = new Error('Native worker catalog prerequisite timed out');
+      // Node's WebSocket may dispatch close synchronously while CONNECTING.
+      // Publish the failure before close can settle the observation promise.
+      finalError = error;
       if (!closing) { closing = true; socket.close(); }
       // The shared setup deadline also bounds a missing close handshake.
       complete(error);

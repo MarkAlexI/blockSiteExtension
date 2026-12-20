@@ -1,5 +1,18 @@
 # BlockDistraction Chromium E2E **5.7.11**
 
+## Native catalog timeout settlement
+
+Node WebSocket can emit close synchronously while still CONNECTING (Undici
+#4741). The worker catalog observer records its primary timeout error before
+closing the owned socket, so close cannot turn that failure into an undefined
+successful observation. Node/Undici versions and socket state accompany the
+existing bounded transport diagnostic. The setup deadline, one eligible
+bootstrap reconnect, native catalog gate and all 24 macOS bodies stay intact.
+Clock-controlled regression cases replay the observed silent bootstrap followed
+by an unopened replacement, synchronous close after evaluation stalls, and a
+real catalog reply. A stalled native browser still fails readiness; these tests
+do not establish a native macOS rerun or repair the browser's CDP endpoint.
+
 ## Native backup-file recovery (150)
 
 The real file input selects one path three times: oversized, malformed JSON,
