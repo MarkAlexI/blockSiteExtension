@@ -1,4 +1,10 @@
-# BlockDistraction Chromium E2E **5.7.11**
+# BlockDistraction Chromium E2E **5.7.12**
+
+## Daily Limit observer lifecycle
+
+The injected visibility observer stops its own listener after extension context
+invalidation. Temporary message-delivery failures keep a live observer active. Node lifecycle tests cover teardown, reinjection
+and late responses; native extension update/reload acceptance remains separate.
 
 ## Native catalog timeout settlement
 
