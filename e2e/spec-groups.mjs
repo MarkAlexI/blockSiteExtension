@@ -21,6 +21,7 @@ export const testFiles = Object.freeze([
   'pomodoro.spec.mjs',
   'focus-sound.spec.mjs',
   'popup-native.spec.mjs',
+  'popup-reopen.spec.mjs',
   'popup-layout.spec.mjs',
   'calendar.spec.mjs',
   'day-boundary.spec.mjs',

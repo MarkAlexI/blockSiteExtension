@@ -2262,3 +2262,10 @@ xvfb-run -a npx playwright test url-safety.spec.mjs --grep 'URL serialization:'
 
 The test runs in core. Unit/model/loopback transport checks do not establish
 native Chromium acceptance; record its actual hosted browser result.
+
+
+### Native Popup reopening (151)
+
+Scenario 151 opens twenty genuine browser-action panels, sends sixteen native Escape inputs and uses the production Options link four times. Each toggle uses XTEST pointer input, preserves one saved assignment and its replacement generation, changes that rule's persisted revision, and checks actual dynamic DNR. It also performs one allowed and one blocked fixture navigation. Five different Options documents must replace their closed predecessors. The evidence oracle rejects missing cycles, reused documents, synthetic inputs, stale revisions, duplicate rules and incorrect blocking.
+
+This test uses the existing Linux/X11 desktop backends and the current per-scenario deadlines; it adds no retries or product changes. It is required in Linux core. The 24-scenario macOS smoke inventory stays unchanged.
