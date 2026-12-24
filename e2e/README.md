@@ -2236,12 +2236,12 @@ and the historical [startup discussion](https://groups.google.com/a/chromium.org
 
 ## FQDN ports and native URL serialization (136)
 
-The URL-safety file now includes a serialization scenario with five filters
-and twenty declared cases: domain-label boundaries, DNS trailing dots,
-literal paths, `%2F` and `%252F`. Every case first reaches real HTTP with no
-Basic rule. Armed rows require eleven blocks before HTTP and nine fresh
-HTTP/DOM identities. Five removal controls must reach HTTP again; exact
-inactive 123417/43991 ms budgets remain.
+The URL-safety file includes a serialization scenario with six filters
+and twenty-nine declared cases: domain-label boundaries, DNS trailing dots,
+literal paths, `%2F`, `%252F` and protected-domain DNR exclusions. Every case
+first reaches real HTTP with no Basic rule. Armed rows require fourteen blocks
+before HTTP and fifteen fresh HTTP/DOM identities. Six removal controls must
+reach HTTP again; exact inactive 123417/43991 ms budgets remain.
 
 Its scoped `@native-url-serialization` tag maps the owned fixture hostnames
 with and without a final DNS dot to loopback. Test documents use the real
@@ -2249,6 +2249,17 @@ HTTP server, not route fulfillment. Production compiler/matcher modules are
 imported from the installed runtime. The literal filter contract is retained:
 domain-only rules cover the dot alias; path rules keep the dot and non-default
 port. No path is decoded before compilation or matching.
+
+The protected-exclusions phase arms the ordinary fragment `markdigital`.
+It requires the installed native rule to retain both `markdigital.cc` and
+`markdigital.cc.` in `excludedRequestDomains`. The exact protected authorities
+and child subdomain (both spellings) must reach HTTP; three suffix impostors
+must block before HTTP, and a prefixed label and path-only lookalike remain
+allowed. The protected test path, unique scenario token and loopback port
+scope fixture access; no request is forwarded to the real protected host.
+The extra DNS mappings apply only to `@native-protected-serialization`.
+
+Relevant native-engine discussion: [Bugzilla 2107531](https://bugzilla.mozilla.org/show_bug.cgi?id=2107531).
 
 This caught a production classifier defect: a bare `host.:port/path` looked
 like an unsupported scheme, so DNR synchronization excluded it before the

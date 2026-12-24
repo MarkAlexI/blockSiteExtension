@@ -33,6 +33,7 @@ import { frameFixtureHtml } from './frame-fixture.mjs';
 import { cleanupDeadline, closeNativeResources } from './bounded-cleanup.mjs';
 import { startNoVarySearchFixture } from './no-vary-search-fixture.mjs';
 import { readProPanelReadiness } from './pro-panel-readiness.mjs';
+import { PROTECTED_SERIALIZATION_HOSTS } from './url-serialization-evidence.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const extensionPath = path.resolve(process.env.BD_EXTENSION_PATH || path.join(directory, '..'));
@@ -166,7 +167,9 @@ export class ExtensionHarness {
         ...(persistentInstall ?
           ['--host-resolver-rules=MAP *.bd-e2e.test 127.0.0.1, MAP blockdistraction.com ~NOTFOUND'] : []),
         ...(this.testInfo.tags.includes('@native-url-serialization') ? [
-          '--host-resolver-rules=MAP *.bd-e2e.test 127.0.0.1, MAP *.bd-e2e.test. 127.0.0.1, MAP blockdistraction.com ~NOTFOUND',
+          ['--host-resolver-rules=MAP *.bd-e2e.test 127.0.0.1, MAP *.bd-e2e.test. 127.0.0.1, MAP blockdistraction.com ~NOTFOUND',
+            ...(this.testInfo.tags.includes('@native-protected-serialization') ?
+              PROTECTED_SERIALIZATION_HOSTS.map(host => 'MAP ' + host + ' 127.0.0.1') : [])].join(', '),
           '--no-proxy-server'
         ] : []),
         ...(process.env.BD_E2E_DISABLE_GPU === '1' ? ['--disable-gpu'] : [])]
