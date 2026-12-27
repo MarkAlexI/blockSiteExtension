@@ -1,4 +1,4 @@
-# BlockDistraction Chromium E2E **5.7.12**
+# BlockDistraction Chromium E2E **5.7.13**
 
 ## Daily Limit observer lifecycle
 
