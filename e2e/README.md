@@ -2236,12 +2236,22 @@ and the historical [startup discussion](https://groups.google.com/a/chromium.org
 
 ## FQDN ports and native URL serialization (136)
 
-The URL-safety file includes a serialization scenario with six filters
-and twenty-nine declared cases: domain-label boundaries, DNS trailing dots,
-literal paths, `%2F`, `%252F` and protected-domain DNR exclusions. Every case
-first reaches real HTTP with no Basic rule. Armed rows require fourteen blocks
-before HTTP and fifteen fresh HTTP/DOM identities. Six removal controls must
-reach HTTP again; exact inactive 123417/43991 ms budgets remain.
+The URL-safety file includes a serialization scenario with nine filters and
+forty-four declared cases: domain-label boundaries, DNS trailing dots,
+literal paths, `%2F`, `%252F`, encoded question/hash paths, an encoded query-
+value partial filter and protected-domain DNR exclusions. Every case first
+reaches real HTTP with no Basic rule. Armed rows require nineteen blocks
+before HTTP and twenty-five fresh HTTP/DOM identities. Nine removal controls
+must reach HTTP again; exact inactive 123417/43991 ms budgets remain.
+
+Encoded question and hash data stay in the path. The literal query and
+fragment controls keep their different structure; fragment text is excluded
+from the HTTP receipt but retained in the browser URL. The query-value phase
+uses the established partial-filter syntax (not a normal URL rule, whose
+query is discarded). Bare query separators, double escapes, and a different
+parameter position are independent negative controls. The marker is added
+without re-encoding other query data. HTTP URL and Chromium raw request-target
+receipts must retain the escapes; native readback and budget guards remain.
 
 Its scoped `@native-url-serialization` tag maps the owned fixture hostnames
 with and without a final DNS dot to loopback. Test documents use the real
