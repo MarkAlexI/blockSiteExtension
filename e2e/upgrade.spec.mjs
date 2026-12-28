@@ -7,17 +7,18 @@ import { test as base } from 'playwright/test';
 import { ExtensionHarness } from './fixtures.mjs';
 import { extensionWorker } from './extension-worker.mjs';
 import { startNativeWindowManager } from './native-window-manager.mjs';
-import { baselineConfigs, readUpgradeBaseline } from './prepare-upgrade-baseline.mjs';
+import { retainedViewBaselines, passiveUpgradeBaseline, readUpgradeBaseline } from './prepare-upgrade-baseline.mjs';
 import { runVersionUpgrade, upgradeUntil, upgradeTimezone } from './version-upgrade.mjs';
 import { runtimePaths } from '../tools/package-store.js';
 import { expectedVersion } from './target-version.mjs';
+import { createPassiveUpgradeOrigin, passiveSnapshot, runPassiveUpgrade } from './passive-upgrade.mjs';
 import { observeUpgradeFocusAudio } from './upgrade-focus-completion.mjs';
 
-for(const baseline of baselineConfigs) base(`native ${baseline.fromVersion} to current version update preserves paid state, Focus and spent Daily Limit`,
+for(const baseline of retainedViewBaselines) base(`native ${baseline.fromVersion} to current version update preserves paid state, Focus and spent Daily Limit`,
   {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
   assert.equal(info.project.use.headless,false);
   const previous=await readUpgradeBaseline(undefined,baseline);
-  const natural=baseline!==baselineConfigs[0];
+  const natural=baseline!==retainedViewBaselines[0];
   const current=path.resolve(process.env.BD_EXTENSION_PATH || fileURLToPath(new URL('..',import.meta.url)));
   const manifest=JSON.parse(await readFile(path.join(current,'manifest.json'),'utf8'));
   assert.equal(manifest.version,expectedVersion);
@@ -78,6 +79,75 @@ for(const baseline of baselineConfigs) base(`native ${baseline.fromVersion} to c
     } finally {
       try {await e.close();} finally {await desktop?.close();
         if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}
+    }
+  }
+});
+
+for(const kind of ['free-focus','pro-pomodoro'])base(`native 5.7.12 update: first HTTP before any extension view (${kind})`,
+  {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
+  assert.equal(info.project.use.headless,false);
+  const previous=await readUpgradeBaseline(undefined,passiveUpgradeBaseline);
+  const current=path.resolve(process.env.BD_EXTENSION_PATH||fileURLToPath(new URL('..',import.meta.url)));
+  const manifest=JSON.parse(await readFile(path.join(current,'manifest.json'),'utf8'));
+  assert.equal(manifest.version,expectedVersion);
+  const root=await mkdtemp(path.join(tmpdir(),'bd-passive-upgrade-'));
+  const stable=path.join(root,'runtime');await cp(previous.runtime,stable,{recursive:true});
+  const e=new ExtensionHarness(path.join(root,'profile'),info,previous.manifest,stable);
+  e.upgradeBaseline=previous;e.allowNativeUpgradeManager=true;
+  let desktop,origin,watermark=0;
+  try {
+    origin=await createPassiveUpgradeOrigin();e.startupFixture=origin;
+    desktop=await startNativeWindowManager(info.outputPath('desktop'));
+    await e.launch({timezone:upgradeTimezone()});
+    const events=()=>{
+      const log=e.nativeOwner.activity.snapshot(e.id);assert.deepEqual(log.errors,[]);
+      return log.events.filter(v=>v.sequence>watermark&&v.category==='api_event_callback'&&v.api==='runtime.onInstalled')
+        .map(v=>({at:v.at,extensionId:v.extensionId,details:{reason:v.args[0].reason,previousVersion:v.args[0].previousVersion}}));
+    };
+    await runPassiveUpgrade(e,{
+      urls:origin.urls,blockedBase:`chrome-extension://${e.id}`,requests:()=>origin.requests,
+      navigate:(keeper,url)=>keeper.goto(url),url:keeper=>keeper.url(),
+      identity:async()=>({pid:(await e.nativeOwner.diagnostics()).pid,profile:e.profile,
+        ...await e.worker.evaluate(()=>({id:chrome.runtime.id,version:chrome.runtime.getManifest().version}))}),
+      closeViews:async keeper=>{
+        for(const page of e.context.pages())if(page!==keeper)await page.close();
+        assert.deepEqual(e.context.pages(),[keeper]);e.options=[];
+      },
+      installObserver:async()=>{watermark=e.nativeOwner.activity.snapshot(e.id).events.at(-1)?.sequence||0;},
+      events,
+      update:async()=>{
+        const oldWorker=e.worker;
+        const stage=path.join(root,'next-runtime');await mkdir(stage);
+        for(const name of runtimePaths)await cp(path.join(current,name),path.join(stage,name),{recursive:true});
+        await rename(stable,path.join(root,'previous-runtime'));await rename(stage,stable);
+        const manager=await e.context.newPage();
+        try {
+          await manager.goto('chrome://extensions/');
+          await manager.evaluate(id=>new Promise((resolve,reject)=>{
+            chrome.developerPrivate.reload(id,{failQuietly:false},()=>{
+              const error=chrome.runtime.lastError;error?reject(new Error(error.message)):resolve();
+            });
+          }),e.id);
+        } finally {await manager.close();}
+        await upgradeUntil(()=>e.context.serviceWorkers().includes(oldWorker),present=>!present,'previous worker unloaded');
+        e.manifest=manifest;e.worker=null;
+      },
+      assertNoViews:async keeper=>{
+        assert.deepEqual(e.context.pages(),[keeper]);
+        assert.equal(keeper.url(),'about:blank');return [keeper.url()];
+      },
+      // Acquiring/evaluating the new worker is intentionally AFTER the HTTP gate.
+      snapshot:async()=>{
+        const selected=await extensionWorker(e.context,manifest);e.worker=selected.worker;
+        assert.equal(selected.identity.id,e.id);
+        return e.worker.evaluate(passiveSnapshot);
+      },
+      evidence:value=>info.attach('native-passive-version-upgrade',{body:JSON.stringify(value,null,2),contentType:'application/json'})
+    },kind);
+    assert.deepEqual(e.pageErrors,[]);
+  } finally {
+    try {await e.close();}finally{
+      try{await desktop?.close();}finally{await origin?.close();if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}
     }
   }
 });
