@@ -11,7 +11,7 @@ import { retainedViewBaselines, passiveUpgradeBaseline, readUpgradeBaseline } fr
 import { runVersionUpgrade, upgradeUntil, upgradeTimezone } from './version-upgrade.mjs';
 import { runtimePaths } from '../tools/package-store.js';
 import { expectedVersion } from './target-version.mjs';
-import { createPassiveUpgradeOrigin, passiveSnapshot, runPassiveUpgrade } from './passive-upgrade.mjs';
+import { createPassiveUpgradeOrigin, passiveSnapshot, runPassiveUpgrade, passiveKinds, NATURAL_ALARMS } from './passive-upgrade.mjs';
 import { observeUpgradeFocusAudio } from './upgrade-focus-completion.mjs';
 
 for(const baseline of retainedViewBaselines) base(`native ${baseline.fromVersion} to current version update preserves paid state, Focus and spent Daily Limit`,
@@ -83,8 +83,9 @@ for(const baseline of retainedViewBaselines) base(`native ${baseline.fromVersion
   }
 });
 
-for(const kind of ['free-focus','pro-pomodoro'])base(`native 5.7.12 update: first HTTP before any extension view (${kind})`,
+for(const kind of passiveKinds)base(`native 5.7.12 update: first HTTP before any extension view (${kind})`,
   {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
+  if(kind==='pro-pomodoro-natural')info.setTimeout(210_000);
   assert.equal(info.project.use.headless,false);
   const previous=await readUpgradeBaseline(undefined,passiveUpgradeBaseline);
   const current=path.resolve(process.env.BD_EXTENSION_PATH||fileURLToPath(new URL('..',import.meta.url)));
@@ -107,14 +108,28 @@ for(const kind of ['free-focus','pro-pomodoro'])base(`native 5.7.12 update: firs
     await runPassiveUpgrade(e,{
       urls:origin.urls,blockedBase:`chrome-extension://${e.id}`,requests:()=>origin.requests,
       navigate:(keeper,url)=>keeper.goto(url),url:keeper=>keeper.url(),
-      identity:async()=>({pid:(await e.nativeOwner.diagnostics()).pid,profile:e.profile,
-        ...await e.worker.evaluate(()=>({id:chrome.runtime.id,version:chrome.runtime.getManifest().version}))}),
+      identity:async()=>{
+        // A natural case gets state from the final blocked document first.
+        // Worker acquisition here is only for identity after every HTTP gate.
+        if(!e.worker){
+          const selected=await extensionWorker(e.context,manifest);e.worker=selected.worker;
+          assert.equal(selected.identity.id,e.id);
+        }
+        return {pid:(await e.nativeOwner.diagnostics()).pid,profile:e.profile,
+          ...await e.worker.evaluate(()=>({id:chrome.runtime.id,version:chrome.runtime.getManifest().version}))};
+      },
       closeViews:async keeper=>{
         for(const page of e.context.pages())if(page!==keeper)await page.close();
         assert.deepEqual(e.context.pages(),[keeper]);e.options=[];
       },
       installObserver:async()=>{watermark=e.nativeOwner.activity.snapshot(e.id).events.at(-1)?.sequence||0;},
       events,
+      phaseAlarms:()=>{
+        const log=e.nativeOwner.activity.snapshot(e.id,watermark);assert.deepEqual(log.errors,[]);
+        return log.events.filter(event=>event.category==='api_event_callback'&&event.api==='alarms.onAlarm'&&
+          NATURAL_ALARMS.includes(event.args?.[0]?.name)).map(event=>({at:event.at,extensionId:event.extensionId,
+            alarm:{name:event.args[0].name,scheduledTime:event.args[0].scheduledTime}}));
+      },
       update:async()=>{
         const oldWorker=e.worker;
         const stage=path.join(root,'next-runtime');await mkdir(stage);
@@ -136,7 +151,7 @@ for(const kind of ['free-focus','pro-pomodoro'])base(`native 5.7.12 update: firs
         assert.deepEqual(e.context.pages(),[keeper]);
         assert.equal(keeper.url(),'about:blank');return [keeper.url()];
       },
-      // Acquiring/evaluating the new worker is intentionally AFTER the HTTP gate.
+      // Acquiring/evaluating the new worker is AFTER every HTTP gate.
       snapshot:async()=>{
         const selected=await extensionWorker(e.context,manifest);e.worker=selected.worker;
         assert.equal(selected.identity.id,e.id);
