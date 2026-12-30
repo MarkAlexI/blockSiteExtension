@@ -639,6 +639,21 @@ the 24/24 macOS gate remain required. Only bounded version/domain/owned-target
 metadata is kept. This change improves diagnosis; it is not a verified fix for
 the Apple Silicon timeout. The next own CI run is still required.
 
+Run [52684553115](https://github.com/MarkAlexI/blockSiteExtension/actions/runs/52684553115)
+on `2d36522` passed Intel 24/24 and all four Linux groups (upgrade 9/9),
+but Apple Silicon passed 23/24: scenario 21, third launch. In both flattened
+attachments the browser root and target still answered, while the renderer
+sent no Runtime reply, context or module-loaded event. The worker target's
+own listed WebSocket is now used for the single silent-channel replacement
+instead of repeating the same flattened route. This is a transport recovery
+candidate, not a proven Chromium fix. The first transport, confirmed close,
+same owned worker, total setup deadline, native module/context/catalog checks,
+localized UI and all scenario assertions still apply. The direct route does
+not send a flattened session ID or browser-root probes. Diagnostics distinguish
+both transport kinds. A second silent route still fails; no additional retry,
+restart, artificial catalog or product change is permitted. Native acceptance
+on the new tree (particularly arm64) remains required.
+
 Run 41931618978 passed 24/24 on Apple Silicon and all four Linux groups. Intel
 completed 23/24: the logout scenario clicked inside the still-opening Pro panel.
 Pro actions now observe full expansion and settled animation before their single

@@ -6,6 +6,7 @@ import { requireWorkerCatalogBeforeCleanup } from '../e2e/native-worker-catalog.
 const id = 'a'.repeat(32), endpoint = 'http://127.0.0.1:12345';
 const origin = `chrome-extension://${id}`;
 const browserWebSocketDebuggerUrl = 'ws://127.0.0.1:12345/devtools/browser/owned-browser';
+const workerWebSocketDebuggerUrl = 'ws://127.0.0.1:12345/devtools/page/worker';
 const messages = { header: 'Site Blocker', deletebtn: 'Delete', blockingmode_header: 'Blocking',
   daily_limit_usage: '7 / 10 min', '@@extension_id': id, '@@ui_locale': 'en', '@@bidi_dir': 'ltr' };
 
@@ -20,7 +21,9 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
   class Socket extends EventTarget {
     constructor(url) {
       super(); this.closed = false; this.mode = modes?.[connections] ?? mode;
-      this.sessionId = connections++ ? `owned-session-${connections}` : 'owned-session';
+      this.direct = url === workerWebSocketDebuggerUrl;
+      const session = connections++ ? `owned-session-${connections}` : 'owned-session';
+      this.sessionId = this.direct ? undefined : session;
       events.push(['connect', url]);
       queueMicrotask(() => {
         if (this.mode === 'open-hang') return;
@@ -33,6 +36,7 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
       const mode = this.mode, command = JSON.parse(text); commands.push(command);
       if (['Browser.getVersion', 'Schema.getDomains', 'Target.getTargetInfo'].includes(command.method)) {
         const worker = command.method === 'Schema.getDomains';
+        if (this.direct) assert.equal(worker, true, 'no browser root probes on a direct target');
         assert.equal(command.sessionId, worker ? this.sessionId : undefined);
         assert.deepEqual(command.params, command.method === 'Target.getTargetInfo' ? { targetId: 'worker' } : {});
         if (probes === 'silent' || (probes === 'root-only' && worker) || (probes === 'session-only' && !worker)) return;
@@ -47,6 +51,7 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
         return;
       }
       if (command.method === 'Target.attachToTarget') {
+        assert.equal(this.direct, false, 'a direct worker connection needs no flattened attachment');
         assert.deepEqual(command, { id: 0, method: 'Target.attachToTarget', params: { targetId: 'worker', flatten: true } });
         queueMicrotask(() => {
           if (mode === 'attach-hang') return;
@@ -62,6 +67,9 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
       if (mode.startsWith('bootstrap-')) return;
       if (command.method === 'Runtime.enable') {
         queueMicrotask(() => {
+          if (mode === 'unsolicited-evaluation') {
+            this.packet({ id: 3, result: { result: { value: {} } } }); return;
+          }
           if (mode === 'protocol-error') { this.packet({ id: command.id, error: { message: 'Runtime unavailable' } }); return; }
           if (isolatedContext) this.packet({ method: 'Runtime.executionContextCreated',
             params: { context: { id: 99, auxData: { isDefault: false } } } });
@@ -79,7 +87,10 @@ function fixture({ catalog = messages, mode = 'reply', modes, timeout, latePacke
           if (mode === 'context-destroyed') {
             this.packet({ method: 'Runtime.executionContextDestroyed', params: { executionContextId: 23 } }); return;
           }
-          if (mode === 'detached') { this.packet({ method: 'Target.detachedFromTarget', params: { sessionId: 'owned-session' } }, true); return; }
+          if (mode === 'detached') {
+            this.packet(this.direct ? { method: 'Inspector.detached' } :
+              { method: 'Target.detachedFromTarget', params: { sessionId: 'owned-session' } }, true); return;
+          }
           if (mode === 'hang') return;
           if (mode === 'delayed-module') {
             setTimeout(() => { moduleLoaded = true; this.packet({ method: 'Inspector.workerScriptLoaded' }); }, 50);
@@ -279,20 +290,25 @@ for (const mode of ['exception', 'invalid-json', 'close', 'error', 'protocol-err
   });
 }
 
-test('the observed silent attached session is closed before one fresh connection to the same worker', async () => {
+test('the observed silent flattened session is closed before one direct connection to the same worker', async () => {
   const f = fixture({ modes: ['bootstrap-hang', 'reply'], timeout: 120 });
   assert.equal((await observe(f)).id, id);
   assert.deepEqual(f.events.map(event => event[0]), ['connect', 'disconnected', 'connect', 'disconnected']);
-  assert.ok(f.events.filter(event => event[0] === 'connect').every(event => event[1] === browserWebSocketDebuggerUrl));
-  assert.equal(f.commands.filter(command => command.method === 'Target.attachToTarget').length, 2);
+  assert.deepEqual(f.events.filter(event => event[0] === 'connect').map(event => event[1]),
+    [browserWebSocketDebuggerUrl, workerWebSocketDebuggerUrl]);
+  assert.equal(f.commands.filter(command => command.method === 'Target.attachToTarget').length, 1);
   assert.ok(f.commands.filter(command => command.method === 'Target.attachToTarget').every(command => command.params.targetId === 'worker'));
   const evaluations = f.commands.filter(command => command.method === 'Runtime.evaluate');
-  assert.equal(evaluations.length, 1); assert.equal(evaluations[0].sessionId, 'owned-session-2');
+  assert.equal(evaluations.length, 1); assert.equal(Object.hasOwn(evaluations[0], 'sessionId'), false);
   assert.deepEqual(f.calls, Object.keys(messages));
   const [transport, catalog] = f.attachments;
   assert.equal(transport.label, 'native-worker-catalog-transport');
   assert.equal(transport.snapshot.budgetMs, 120);
   const [first, second] = transport.snapshot.attempts;
+  assert.equal(first.transport, 'flattened-browser'); assert.equal(second.transport, 'direct-worker');
+  assert.equal(second.probes.browserVersion.state, 'not_requested');
+  assert.equal(second.probes.workerTarget.state, 'not_requested');
+  assert.equal(second.probes.workerSchema.state, 'replied');
   assert.equal(first.receivedMessages, 5); assert.equal(first.workerMessages, 0);
   assert.equal(first.context, null); assert.equal(first.scriptLoaded, false); assert.equal(first.evaluating, false);
   assert.equal(first.closed, true); assert.equal(second.closed, true);
@@ -336,7 +352,7 @@ test('late packets from the closing first channel cannot start or satisfy an eva
   const f = fixture({ modes: ['bootstrap-hang', 'reply'], latePacketsOnClose: true, timeout: 120 });
   assert.equal((await observe(f)).id, id);
   const evaluations = f.commands.filter(command => command.method === 'Runtime.evaluate');
-  assert.equal(evaluations.length, 1); assert.equal(evaluations[0].sessionId, 'owned-session-2');
+  assert.equal(evaluations.length, 1); assert.equal(Object.hasOwn(evaluations[0], 'sessionId'), false);
   assert.equal(f.attachments[0].snapshot.attempts[0].workerMessages, 0);
 });
 
@@ -363,7 +379,8 @@ for (const probes of ['reply', 'root-only', 'session-only', 'silent', 'errors', 
       const attempts = error.nativeReadiness.attempts;
       assert.equal(attempts.length, 2);
       for (const attempt of attempts) {
-        const expected = name => probes === 'errors' ? 'error' : probes === 'malformed' ? 'malformed' :
+        const expected = name => attempt.transport === 'direct-worker' && name !== 'workerSchema' ? 'not_requested' :
+          probes === 'errors' ? 'error' : probes === 'malformed' ? 'malformed' :
           probes === 'silent' || probes === 'wrong-session' ||
           (probes === 'root-only' && name === 'workerSchema') ||
           (probes === 'session-only' && name !== 'workerSchema') ? 'pending' : 'replied';
@@ -396,3 +413,34 @@ test('probe errors cannot replace or hide a real empty catalog failure', async (
   assert.equal(f.events.filter(event => event[0] === 'connect').length, 1);
   assert.ok(Object.values(f.attachments[0].snapshot.messages).every(message => message === ''));
 });
+
+test('direct recovery rejects foreign-session contexts and requires its own worker context', async () => {
+  const f = fixture({ modes: ['bootstrap-hang', 'reply'], foreignSession: true, timeout: 120 });
+  assert.equal((await observe(f)).id, id);
+  const evaluations = f.commands.filter(command => command.method === 'Runtime.evaluate');
+  assert.equal(evaluations.length, 1);
+  assert.equal(evaluations[0].params.contextId, 23);
+  assert.equal(Object.hasOwn(evaluations[0], 'sessionId'), false);
+});
+
+for (const mode of ['protocol-error', 'context-destroyed', 'detached', 'hang', 'wrong-session', 'close', 'exception',
+  'unsolicited-evaluation']) {
+  test('direct worker recovery cannot bypass the native gate or retry again: ' + mode, async () => {
+    const f = fixture({ modes: ['bootstrap-hang', mode], timeout: 120 });
+    await assert.rejects(observe(f), error => {
+      const attempts = error.nativeReadiness.attempts;
+      assert.equal(attempts.length, 2);
+      assert.equal(attempts[0].transport, 'flattened-browser');
+      assert.equal(attempts[1].transport, 'direct-worker');
+      assert.equal(attempts[0].closed, true);
+      assert.equal(attempts[1].replied, false);
+      assert.equal(attempts[1].sessionId, null);
+      return true;
+    });
+    assert.equal(f.events.filter(event => event[0] === 'connect').length, 2);
+    assert.deepEqual(f.attachments, []);
+    const shouldEvaluate = ['wrong-session', 'close', 'exception'].includes(mode);
+    assert.equal(f.commands.filter(command => command.method === 'Runtime.evaluate').length, +shouldEvaluate);
+    if (!shouldEvaluate) assert.deepEqual(f.calls, []);
+  });
+}

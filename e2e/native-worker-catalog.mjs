@@ -28,7 +28,12 @@ export async function requireWorkerCatalogBeforeCleanup(endpoint, readiness,
     for (let index = 0; index < 2; index++) {
       const timeout = Math.max(1, deadline - Date.now());
       try {
-        const observed = await observeCatalogTransport({ browserUrl, target, timeout, Socket,
+        // A fresh flattened session has itself stalled repeatedly. Use the
+        // already validated, listed target's direct CDP route for the sole
+        // silent-bootstrap replacement, never for a partial worker reply.
+        const direct = index === 1;
+        const observed = await observeCatalogTransport({ transportUrl: direct ? url : browserUrl,
+          direct, target, timeout, Socket,
           bootstrapTimeout: index === 0 ? 2500 : null });
         attempts.push(observed.diagnostic);
         if (attempts.length > 1 && testInfo) await testInfo.attach('native-worker-catalog-transport', {
@@ -48,18 +53,19 @@ export async function requireWorkerCatalogBeforeCleanup(endpoint, readiness,
 }
 
 // Each attempt observes the same target and never reloads or restarts it.
-async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapTimeout, Socket }) {
-  const startedAt = Date.now(), socket = new Socket(browserUrl.href);
+async function observeCatalogTransport({ transportUrl, direct, target, timeout, bootstrapTimeout, Socket }) {
+  const startedAt = Date.now(), socket = new Socket(transportUrl.href);
   return new Promise((resolve, reject) => {
     let settled = false, replied = false, value;
     let opened = false, sessionId = null, receivedMessages = 0, workerMessages = 0;
     let closing = false, closed = false, finalError = null;
     const loadedSessions = new Set(), commandsSent = [], packets = [];
     const probes = Object.fromEntries(['browserVersion', 'workerSchema', 'workerTarget']
-      .map(name => [name, { state: 'pending' }]));
+      .map(name => [name, { state: direct && name !== 'workerSchema' ? 'not_requested' : 'pending' }]));
     let bootstrapTimer = null;
     let context = null, scriptLoaded = false, runtimeEnabled = false, resumed = false, evaluating = false;
     const diagnostic = () => ({ phase: 'worker-catalog', targetId: target.id, url: target.url,
+      transport: direct ? 'direct-worker' : 'flattened-browser',
       node: process.version, undici: process.versions.undici ?? null,
       socketReadyState: typeof socket.readyState === 'number' ? socket.readyState : null,
       context, scriptLoaded, runtimeEnabled, resumed, evaluating, replied,
@@ -77,8 +83,9 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
       socket.close(); // A replacement transport must wait for this close event.
     };
     const send = (id, method, params = {}, worker = true) => {
-      const command = { id, method, params, ...(worker ? { sessionId } : {}) };
-      commandsSent.push({ id, method, ...(worker ? { sessionId } : {}) });
+      const session = worker && !direct ? { sessionId } : {};
+      const command = { id, method, params, ...session };
+      commandsSent.push({ id, method, ...session });
       socket.send(JSON.stringify(command));
     };
     const evaluate = () => {
@@ -108,6 +115,14 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
         finish(error);
       }, Math.min(bootstrapTimeout, Math.max(1, (startedAt + timeout - Date.now()) / 3)));
     };
+    const startBootstrap = () => {
+      send(1, 'Runtime.enable'); send(2, 'Runtime.runIfWaitingForDebugger');
+      // Root-side probes are meaningful only on the flattened browser route.
+      if (!direct) send(4, 'Browser.getVersion', {}, false);
+      send(5, 'Schema.getDomains');
+      if (!direct) send(6, 'Target.getTargetInfo', { targetId: target.id }, false);
+      armBootstrapDeadline();
+    };
     socket.addEventListener('error', () => finish(new Error('Native worker catalog transport failed')));
     socket.addEventListener('close', () => {
       closed = true;
@@ -116,7 +131,8 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
     socket.addEventListener('open', () => {
       if (settled || closing) return;
       opened = true;
-      send(0, 'Target.attachToTarget', { targetId: target.id, flatten: true }, false);
+      if (direct) startBootstrap();
+      else send(0, 'Target.attachToTarget', { targetId: target.id, flatten: true }, false);
     });
     socket.addEventListener('message', event => {
       if (settled || closing || replied) return;
@@ -128,7 +144,7 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
         ...(typeof packet.method === 'string' ? { method: packet.method } : {}),
         ...(typeof packet.sessionId === 'string' ? { sessionId: packet.sessionId } : {})
       });
-      if (packet.id === 0 && !packet.sessionId) {
+      if (!direct && packet.id === 0 && !packet.sessionId) {
         if (packet.error || typeof packet.result?.sessionId !== 'string' || !packet.result.sessionId) {
           finish(new Error(`Native worker attach failed: ${JSON.stringify(packet.error || packet.result)}`)); return;
         }
@@ -138,26 +154,24 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
         // Match Chromium 151 / Playwright's worker bootstrap: a V8 context can
         // precede extension bindings and module imports. The script-loaded
         // event can precede the attach reply when execution already finished.
-        send(1, 'Runtime.enable'); send(2, 'Runtime.runIfWaitingForDebugger');
         // These browser-side reads distinguish a live root/child CDP route
         // from an unresponsive renderer. Their replies never satisfy readiness
         // or count as worker bootstrap progress for the existing retry guard.
-        send(4, 'Browser.getVersion', {}, false);
-        send(5, 'Schema.getDomains');
-        send(6, 'Target.getTargetInfo', { targetId: target.id }, false);
-        armBootstrapDeadline(); return;
+        startBootstrap(); return;
       }
-      if (!sessionId) {
+      if (!direct && !sessionId) {
         if (packet.method === 'Inspector.workerScriptLoaded' && typeof packet.sessionId === 'string')
           loadedSessions.add(packet.sessionId);
         return;
       }
-      if (packet.method === 'Target.detachedFromTarget' && packet.params?.sessionId === sessionId) {
+      if ((!direct && packet.method === 'Target.detachedFromTarget' && packet.params?.sessionId === sessionId) ||
+          (direct && packet.method === 'Inspector.detached' && packet.sessionId === undefined)) {
         finish(new Error('Native worker detached before catalog observation completed')); return;
       }
       const probeName = { 4: 'browserVersion', 5: 'workerSchema', 6: 'workerTarget' }[packet.id];
       if (probeName) {
-        if (packet.id === 5 ? packet.sessionId !== sessionId : !!packet.sessionId) return;
+        if (direct ? packet.sessionId !== undefined :
+          packet.id === 5 ? packet.sessionId !== sessionId : !!packet.sessionId) return;
         if (probes[probeName].state !== 'pending') return;
         const value = readProbeValue(probeName, packet.result, target);
         probes[probeName] = packet.error ? { state: 'error',
@@ -165,7 +179,7 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
           value === null ? { state: 'malformed' } : { state: 'replied', value };
         return;
       }
-      if (packet.sessionId !== sessionId) return;
+      if (direct ? packet.sessionId !== undefined : packet.sessionId !== sessionId) return;
       workerMessages++;
       if (packet.method === 'Runtime.executionContextCreated') {
         const candidate = packet.params?.context;
@@ -186,6 +200,9 @@ async function observeCatalogTransport({ browserUrl, target, timeout, bootstrapT
       }
       if (packet.id === 1) { runtimeEnabled = true; evaluate(); return; }
       if (packet.id === 2) { resumed = true; evaluate(); return; }
+      if (!evaluating) {
+        finish(new Error('Native worker catalog reply preceded evaluation')); return;
+      }
       if (!packet.result?.result?.value || typeof packet.result.result.value !== 'object') {
         finish(new Error('Native worker catalog evaluation returned no snapshot')); return;
       }
