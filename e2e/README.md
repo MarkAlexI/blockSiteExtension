@@ -1,4 +1,8 @@
-# BlockDistraction Chromium E2E **5.7.13**
+# BlockDistraction Chromium E2E **5.8.0**
+
+## 5.8.0 UI acceptance
+
+Existing native blocking-page and Main menu scenarios now record actual layout and assert 44 CSS px navigation/Close targets. Main menu keeps the 320–2560 px frame, LTR/RTL and native zoom/toolbar probes. No new scenario or browser support claim; full native candidate acceptance is pending.
 
 ## Linux CI inventory (2026-12-30)
 
@@ -8,8 +12,9 @@ Current grouped candidate: **157 = 81 core + 50 network + 16 lifecycle +
 both macOS sets passed, with no observed direct-worker fallback. The new
 whole-file network shard retains the desktop/audio setup, 20-minute job limit,
 all assertions and the aggregate gate. See [CI groups](ci-groups.md).
-Native acceptance of the new partition is pending; a macOS pass without a
-fallback is not proof of CDP transport recovery.
+The 5.7.13 partition passed all eight hosted E2E jobs at 3f4501b7 (run
+52697725340). A macOS pass alone is not proof of CDP transport recovery.
+The 5.8.0 candidate needs its own native run.
 
 ## Daily Limit observer lifecycle
 
