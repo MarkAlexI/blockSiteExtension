@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdir } from 'node:fs/promises';
-import { testFiles, macosSmokeFiles, selectTestFiles } from '../e2e/spec-groups.mjs';
+import { readdir, readFile } from 'node:fs/promises';
+import { testFiles, macosSmokeFiles, linuxTestGroups, linuxAudioGroups, selectTestFiles } from '../e2e/spec-groups.mjs';
 
 test('the full E2E list includes every actual spec file exactly once', async () => {
   const specs = (await readdir(new URL('../e2e/', import.meta.url))).filter(file => file.endsWith('.spec.mjs')).sort();
@@ -11,17 +11,36 @@ test('the full E2E list includes every actual spec file exactly once', async () 
 });
 
 test('the CI groups are nonempty, disjoint and cover the full suite', () => {
-  const groups = ['core', 'lifecycle', 'overdue', 'upgrade'].map(selectTestFiles);
+  assert.deepEqual(linuxTestGroups, ['core', 'network', 'lifecycle', 'overdue', 'upgrade']);
+  const groups = linuxTestGroups.map(selectTestFiles);
   assert.ok(groups.every(group => group.length > 0));
   const combined = groups.flat();
   assert.equal(new Set(combined).size, combined.length);
   assert.deepEqual(combined.sort(), [...testFiles].sort());
   assert.deepEqual(selectTestFiles('overdue'), ['overdue.spec.mjs']);
   assert.deepEqual(selectTestFiles('upgrade'), ['upgrade.spec.mjs']);
-  for (const file of ['dnr-empty-peer.spec.mjs', 'frame-processes.spec.mjs', 'scripting-serialization.spec.mjs']) {
-    assert.ok(selectTestFiles('core').includes(file), 'new DNR/process bodies remain required in core');
+  for (const file of ['url-safety.spec.mjs', 'navigation-chain.spec.mjs', 'dnr-empty-peer.spec.mjs',
+    'frame-processes.spec.mjs', 'warm-redirect-cache.spec.mjs', 'web-accessible-resources.spec.mjs']) {
+    assert.ok(selectTestFiles('network').includes(file), 'network bodies remain required in the new shard');
+    assert.ok(!selectTestFiles('core').includes(file), 'network bodies are not duplicated in core');
     assert.ok(!selectTestFiles('macos-smoke').includes(file), 'the accepted macOS inventory remains separate');
   }
+  assert.ok(selectTestFiles('core').includes('scripting-serialization.spec.mjs'));
+  assert.ok(selectTestFiles('network').includes('frames-native.spec.mjs'));
+  assert.ok(selectTestFiles('macos-smoke').includes('frames-native.spec.mjs'));
+});
+
+test('the workflow requires every Linux group and keeps the original audio environment and aggregate gate', async () => {
+  const source = await readFile(new URL('../.github/workflows/e2e-chromium.yml', import.meta.url), 'utf8');
+  const groups = source.match(/^\s+group: \[([^\]]+)\]$/m);
+  assert.ok(groups);
+  assert.deepEqual(groups[1].split(',').map(group => group.trim()), linuxTestGroups);
+  const audio = source.match(/^\s+- name: Prepare native audio output\n\s+if: (.+)$/m);
+  assert.ok(audio);
+  assert.deepEqual([...audio[1].matchAll(/matrix\.group == '([^']+)'/g)].map(match => match[1]), linuxAudioGroups);
+  assert.deepEqual(linuxAudioGroups, ['core', 'network', 'upgrade']);
+  assert.match(source, /\n  e2e:\n    if: \$\{\{ always\(\) \}\}\n    needs: \[scenarios, macos\]/);
+  assert.match(source, /test "\$SCENARIO_RESULT" = success\n\s+test "\$MACOS_RESULT" = success/);
 });
 
 test('long expiry and idle-alarm scenarios keep their native tests in the lifecycle group', () => {

@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { linuxTestGroups, linuxAudioGroups } from './spec-groups.mjs';
 
 export const networkBudgets = Object.freeze({ updateSeconds: 40, downloadSeconds: 100, mirrors: 2 });
 const desktop = ['openbox', 'x11-utils', 'xdotool', 'xclip'];
@@ -55,8 +56,8 @@ export async function runProcess(command,args,{env={},capture=false}={}) {
 }
 
 export async function installLinuxDependencies({group,mirrors,source,root,playwrightCli,run=runProcess,now=Date.now,log=console.log}) {
-  assert.ok(['core','lifecycle','overdue','upgrade'].includes(group),'known Linux CI group required');
-  const audio=['core','upgrade'].includes(group),attempts=[];
+  assert.ok(linuxTestGroups.includes(group),'known Linux CI group required');
+  const audio=linuxAudioGroups.includes(group),attempts=[];
   for(const [index,mirror] of mirrors.entries()) {
     assert.ok(index<networkBudgets.mirrors,'bounded mirror attempts');
     const directory=path.join(root,`mirror-${index}`),sourceFile=path.join(directory,'ubuntu.sources');

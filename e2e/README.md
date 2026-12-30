@@ -1,5 +1,16 @@
 # BlockDistraction Chromium E2E **5.7.13**
 
+## Linux CI inventory (2026-12-30)
+
+Current grouped candidate: **157 = 81 core + 50 network + 16 lifecycle +
+1 overdue + 9 upgrade**, plus independent 24-case macOS sets. The old
+131-case Linux core was cancelled after 128 successful bodies on `55d83af`;
+both macOS sets passed, with no observed direct-worker fallback. The new
+whole-file network shard retains the desktop/audio setup, 20-minute job limit,
+all assertions and the aggregate gate. See [CI groups](ci-groups.md).
+Native acceptance of the new partition is pending; a macOS pass without a
+fallback is not proof of CDP transport recovery.
+
 ## Daily Limit observer lifecycle
 
 The injected visibility observer stops its own listener after extension context

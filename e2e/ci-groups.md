@@ -1,6 +1,36 @@
 # Chromium E2E groups
 
-## Current release target - 5.7.9
+## 5.7.13 Linux network shard (2026-12-30)
+
+[Run 52690715211](https://github.com/MarkAlexI/blockSiteExtension/actions/runs/52690715211)
+on `55d83af` passed both macOS sets (24/24 each), Linux lifecycle (16/16),
+overdue (1/1) and upgrade (9/9). Core logged 128 successful bodies out of
+131 and was cancelled just after the 20-minute job boundary. No assertion
+failure was logged. URL padding, warm redirect cache and web-accessible
+resources did not receive completed results on that run. The compact report
+still says running, not passed; the aggregate gate correctly failed.
+
+Keep the job and individual scenario limits. Partition the old core by whole
+spec files into core (81 bodies, 24 files) and network (50 bodies, 16 files).
+The counts are reconciled to the preceding full 131/131 hosted core inventory;
+the new partition still needs its own native CI. Network includes URL safety,
+navigation chains/traces, frames, native DNR arbitration, header/peer/response
+behavior, HTTP caches and web-accessible-resource boundaries. All five Linux
+groups are required by the existing aggregate e2e check. The 157 unique
+Linux bodies (81+50+16+1+9), local all-suite selection, both 24-case macOS sets,
+serial workers, zero retries, browser package, setup and test limits stay
+unchanged. Network retains the original core desktop and audio environment.
+
+The cancelled run's completed core-selected bodies total about 10.7 minutes
+and network-selected bodies about 8.5 minutes (47/50 completed); these are
+observations, not job-duration promises. Moving complete files also leaves
+room for setup/reports without inflating per-test deadlines. No scenario code
+or native assertions changed. On the new SHA run the full matrix; re-running
+the cancelled old workflow does not use the new group selection.
+
+Use `BD_E2E_GROUP=network npm test` from `e2e/` for that group.
+
+## Historical release target - 5.7.9
 
 Inventory: **138 = 119 core + 16 lifecycle + 1 overdue + 2 upgrade**.
 The recent case targets actual 5.6.9 → 5.7.9; the 5.4.14 case is retained.

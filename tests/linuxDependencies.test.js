@@ -128,6 +128,15 @@ test('non-audio groups retain desktop dependencies without installing PulseAudio
     }finally{await f.close();}
   }
 });
+test('network retains the core native desktop and audio dependency batches',async()=>{
+  const f=await setup({group:'network'});try{
+    await f.execute();
+    const downloads=f.calls.filter(call=>call.download),installs=f.calls.filter(call=>call.install);
+    assert.equal(downloads.length,2);assert.equal(installs.length,2);
+    for(const pkg of ['openbox','x11-utils','xdotool','xclip'])assert.ok(downloads[0].args.includes(pkg));
+    assert.ok(downloads[1].args.includes('pulseaudio'));assert.ok(installs[1].args.includes('pulseaudio'));
+  }finally{await f.close();}
+});
 test('GNU timeout actually stops a child that keeps making progress',{skip:process.platform!=='linux'},async()=>{
   const start=Date.now();
   const result=await runProcess('timeout',['--signal=TERM','--kill-after=1s','1s',process.execPath,'-e',

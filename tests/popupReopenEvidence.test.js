@@ -82,5 +82,5 @@ test('native Popup reopen scenario requires real desktop, toolbar and keyboard s
 import { selectTestFiles } from '../e2e/spec-groups.mjs';
 test('native Popup reopen is required in Chromium core and all, outside macOS-only smoke and timed lanes', () => {
   for (const group of ['all', 'core']) assert.ok(selectTestFiles(group).includes('popup-reopen.spec.mjs'));
-  for (const group of ['lifecycle', 'overdue', 'upgrade', 'macos-smoke']) assert.equal(selectTestFiles(group).includes('popup-reopen.spec.mjs'), false);
+  for (const group of ['network', 'lifecycle', 'overdue', 'upgrade', 'macos-smoke']) assert.equal(selectTestFiles(group).includes('popup-reopen.spec.mjs'), false);
 });
