@@ -12,7 +12,7 @@ import { runVersionUpgrade, upgradeUntil, upgradeTimezone } from './version-upgr
 import { runtimePaths } from '../tools/package-store.js';
 import { expectedVersion } from './target-version.mjs';
 import { createPassiveUpgradeOrigin, passiveSnapshot, runPassiveUpgrade, passiveKinds, NATURAL_ALARMS } from './passive-upgrade.mjs';
-import { passiveBreakKinds, runPassiveBreakUpgrade } from './passive-break-upgrade.mjs';
+import { passivePomodoroUpgradeKinds, passiveReadyKind, runPassiveBreakUpgrade } from './passive-break-upgrade.mjs';
 import { observeUpgradeFocusAudio } from './upgrade-focus-completion.mjs';
 
 for(const baseline of retainedViewBaselines) base(`native ${baseline.fromVersion} to current version update preserves paid state, Focus and spent Daily Limit`,
@@ -84,10 +84,10 @@ for(const baseline of retainedViewBaselines) base(`native ${baseline.fromVersion
   }
 });
 
-for(const kind of [...passiveKinds,...passiveBreakKinds])base(`native 5.7.12 update: first HTTP before any extension view (${kind})`,
+for(const kind of [...passiveKinds,...passivePomodoroUpgradeKinds])base(`native 5.7.12 update: first HTTP before any extension view (${kind})`,
   {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
-  if(kind==='pro-pomodoro-break-auto')info.setTimeout(270_000);
-  else if(kind==='pro-pomodoro-natural'||passiveBreakKinds.includes(kind))info.setTimeout(210_000);
+  if((kind==='pro-pomodoro-break-auto'||kind===passiveReadyKind))info.setTimeout(270_000);
+  else if(kind==='pro-pomodoro-natural'||passivePomodoroUpgradeKinds.includes(kind))info.setTimeout(210_000);
   assert.equal(info.project.use.headless,false);
   const previous=await readUpgradeBaseline(undefined,passiveUpgradeBaseline);
   const current=path.resolve(process.env.BD_EXTENSION_PATH||fileURLToPath(new URL('..',import.meta.url)));
@@ -107,7 +107,7 @@ for(const kind of [...passiveKinds,...passiveBreakKinds])base(`native 5.7.12 upd
       return log.events.filter(v=>v.sequence>watermark&&v.category==='api_event_callback'&&v.api==='runtime.onInstalled')
         .map(v=>({at:v.at,extensionId:v.extensionId,details:{reason:v.args[0].reason,previousVersion:v.args[0].previousVersion}}));
     };
-    const run=passiveBreakKinds.includes(kind)?runPassiveBreakUpgrade:runPassiveUpgrade;
+    const run=passivePomodoroUpgradeKinds.includes(kind)?runPassiveBreakUpgrade:runPassiveUpgrade;
     await run(e,{
       urls:origin.urls,blockedBase:`chrome-extension://${e.id}`,requests:()=>origin.requests,
       navigate:(keeper,url)=>keeper.goto(url),url:keeper=>keeper.url(),
