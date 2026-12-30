@@ -43,6 +43,8 @@ for(const baseline of retainedViewBaselines) base(`native ${baseline.fromVersion
         ...await e.worker.evaluate(()=>({id:chrome.runtime.id,version:chrome.runtime.getManifest().version}))}),
       installObserver:async()=>{watermark=e.nativeOwner.activity.snapshot(e.id).events.at(-1)?.sequence||0;},
       events,
+      baseUrl:'chrome-extension://'+e.id,
+      tabUrls:async()=>e.context.pages().map(page=>page.url()),
       readCompletionAudio:()=>audio.read(),
       retainedOptionsState:page=>page.isClosed()?'closed_by_browser':'open',
       reloadRetainedOptions:async page=>{
