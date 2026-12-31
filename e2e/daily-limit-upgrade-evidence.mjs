@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import {nativeStorageWrite} from './native-activity.mjs';
+
+export const dailyKey='751:general', dailyBudgetMs=60_000;
+export const deadlineName='daily_limit_deadline';
+export function spentMs(s) {
+  const u=s.dailyRuleUsage;
+  assert.equal(u.version,2);
+  const seconds=u.usageSeconds[dailyKey],remainder=u.usageRemaindersMs?.[dailyKey]??0;
+  assert.ok(Number.isSafeInteger(seconds)&&seconds>=0,'durable seconds');
+  assert.ok(Number.isInteger(remainder)&&remainder>=0&&remainder<1000,'durable milliseconds');
+  return 1000*seconds+remainder;
+}
+export const owners=s=>s.dailyRuleUsage.lastSample?.assignmentKeys??[];
+export const deadline=s=>s.alarms.find(a=>a.name===deadlineName);
+export const blocked=s=>s.dnr.some(r=>r.id===751);
+export const dailyWrites=events=>events.flatMap(event=>{
+  const write=nativeStorageWrite(event);
+  return write?.area==='local'&&Object.hasOwn(write.values,'dailyRuleUsage')
+    ? [{event,dailyRuleUsage:write.values.dailyRuleUsage}]:[];
+});
+const call=(event,api)=>event.category==='api_call'&&event.api===api;
+export const creates=events=>events.filter(e=>call(e,'alarms.create')&&e.args?.[0]===deadlineName);
+export const clears=events=>events.filter(e=>call(e,'alarms.clear')&&e.args?.[0]===deadlineName);
+export const deliveries=events=>events.filter(e=>e.category==='api_event_callback'&&
+  e.api==='alarms.onAlarm'&&e.args?.[0]?.name===deadlineName);
+export const dnrAdds=events=>events.filter(e=>call(e,'declarativeNetRequest.updateDynamicRules')&&
+  e.args?.[0]?.addRules?.some(r=>r.id===751));
+
+export function assertHiddenActivity(before,events) {
+  for(const s of dailyWrites(events)) {
+    assert.equal(s.dailyRuleUsage.date,before.dailyRuleUsage.date);
+    assert.equal(spentMs(s),spentMs(before),'hidden write must preserve exact milliseconds');
+    assert.deepEqual(owners(s),[],'hidden write must not own an accounting segment');
+  }
+  for(const e of events) {
+    if(e.category!=='api_call')continue;
+    if((e.api==='storage.clear'&&e.args?.[0]==='local')||e.api==='storage.local.clear')
+      assert.fail('local storage clear while hidden');
+    if((e.api==='storage.remove'&&e.args?.[0]==='local')||e.api==='storage.local.remove') {
+      const keys=e.api==='storage.remove'?e.args?.[1]:e.args?.[0];
+      assert.ok(!(Array.isArray(keys)?keys:[keys]).includes('dailyRuleUsage'),'hidden removal of budget');
+    }
+  }
+  assert.deepEqual(creates(events),[],'no hidden deadline creation');
+  assert.deepEqual(deliveries(events),[],'no hidden deadline delivery');
+  assert.deepEqual(dnrAdds(events),[],'no hidden DNR block request');
+}
+
+export function assertResumedBudget(before,after,frontStarted) {
+  assert.equal(after.dailyRuleUsage.date,before.dailyRuleUsage.date);
+  const delta=spentMs(after)-spentMs(before);
+  const sample=after.dailyRuleUsage.lastSample;
+  assert.deepEqual(owners(after),[dailyKey]);
+  assert.ok(sample.timestamp>=frontStarted,'fresh foreground sample');
+  assert.ok(delta>=0&&delta<=sample.timestamp-frontStarted,'resume must not charge hidden or update time');
+  assert.ok(spentMs(after)<dailyBudgetMs,'positive remaining budget');
+}
+export function assertVisibleActivity(before,events,frontStarted) {
+  const initial=spentMs(before);let previous=initial;
+  for(const s of dailyWrites(events)) {
+    assert.equal(s.dailyRuleUsage.date,before.dailyRuleUsage.date);
+    const spent=spentMs(s),observedAt=s.dailyRuleUsage.lastSample?.timestamp??s.event.at;
+    assert.ok(spent>=previous,'visible accounting cannot lose spent time');
+    assert.ok(spent-initial<=Math.max(0,observedAt-frontStarted),'later updates cannot charge downtime either');
+    previous=spent;
+  }
+  return previous;
+}
+export function assertNativeDeadline(resumed,creation) {
+  const when=creation.args?.[1]?.when;
+  assert.ok(Number.isFinite(when)&&when>creation.at,'future native deadline');
+  assert.ok(Math.abs(when-(resumed.dailyRuleUsage.lastSample.timestamp+dailyBudgetMs-spentMs(resumed)))<1000,
+    'deadline agrees with remaining milliseconds');
+  return when;
+}
+export function assertNaturalExhaustion(events,due) {
+  const alarms=deliveries(events),adds=dnrAdds(events),finished=clears(events);
+  assert.equal(alarms.length,1,'one actual native deadline delivery');
+  assert.ok(Math.abs(alarms[0].args[0].scheduledTime-due)<1000,'callback belongs to resumed deadline');
+  assert.ok(alarms[0].at>=due-1000,'no premature alarm delivery');
+  assert.ok(adds.length>0&&adds.every(e=>e.sequence>alarms[0].sequence&&e.at>=due-1000),
+    'DNR block requested only after native deadline');
+  assert.ok(dailyWrites(events).some(s=>s.event.sequence>alarms[0].sequence&&spentMs(s)>=dailyBudgetMs),
+    'native exhaustion write');
+  assert.ok(finished.some(e=>e.sequence>adds.at(-1).sequence),'sample passed the awaited DNR sync and cleared its deadline');
+}
+export function assertRetainedDocument(before,after,visibility) {
+  for(const key of ['url','timeOrigin','marker','value'])assert.equal(after[key],before[key],'retained document: '+key);
+  assert.equal(after.visibility,visibility);
+}

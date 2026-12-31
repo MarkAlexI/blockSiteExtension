@@ -1,3 +1,4 @@
+import { runDailyLimitUpgrade } from './daily-limit-upgrade.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, cp, readFile, rename, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -168,6 +169,38 @@ for(const kind of [...passiveKinds,...passivePomodoroUpgradeKinds])base(`native 
   } finally {
     try {await e.close();}finally{
       try{await desktop?.close();}finally{await origin?.close();if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}
+    }
+  }
+});
+
+base('native hidden Daily Limit update retains milliseconds and rearms a real deadline',
+  {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
+  assert.equal(info.project.use.headless,false);
+  const previous=await readUpgradeBaseline(undefined,passiveUpgradeBaseline);
+  const current=path.resolve(process.env.BD_EXTENSION_PATH||fileURLToPath(new URL('..',import.meta.url)));
+  const manifest=JSON.parse(await readFile(path.join(current,'manifest.json'),'utf8'));
+  assert.equal(manifest.version,expectedVersion);
+  const root=await mkdtemp(path.join(tmpdir(),'bd-daily-hidden-upgrade-'));
+  const stable=path.join(root,'runtime');await cp(previous.runtime,stable,{recursive:true});
+  const e=new ExtensionHarness(path.join(root,'profile'),info,previous.manifest,stable);
+  e.upgradeBaseline=previous;e.allowNativeUpgradeManager=true;
+  const evidence={from:previous.manifest.version,to:manifest.version};
+  let desktop,origin;
+  try {
+    origin=await createPassiveUpgradeOrigin();e.startupFixture=origin;
+    desktop=await startNativeWindowManager(info.outputPath('desktop'));
+    await e.launch({timezone:upgradeTimezone()});
+    await runDailyLimitUpgrade(e,{current,manifest,root,stable,origin,evidence});
+    assert.deepEqual(e.pageErrors,[]);
+  }finally{
+    try {
+      evidence.network=origin?.requests;
+      if(e.nativeOwner?.activity&&e.id)evidence.native=e.nativeOwner.activity.snapshot(e.id,evidence.pauseWatermark||0);
+      await info.attach('native-daily-hidden-upgrade',{body:JSON.stringify(evidence,null,2),contentType:'application/json'});
+    }finally{
+      try{await e.close();}finally{
+        try{await desktop?.close();}finally{await origin?.close();if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}
+      }
     }
   }
 });
