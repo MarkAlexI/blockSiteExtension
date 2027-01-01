@@ -1,3 +1,5 @@
+import { runDailyLimitBfcache } from './daily-limit-bfcache.mjs';
+import { startNavigationCacheFixture } from './navigation-cache-fixture.mjs';
 import { runActiveDailyLimitUpgrade } from './daily-limit-active-upgrade.mjs';
 import { runDailyLimitUpgrade } from './daily-limit-upgrade.mjs';
 import assert from 'node:assert/strict';
@@ -9,7 +11,7 @@ import { test as base } from 'playwright/test';
 import { ExtensionHarness } from './fixtures.mjs';
 import { extensionWorker } from './extension-worker.mjs';
 import { startNativeWindowManager } from './native-window-manager.mjs';
-import { retainedViewBaselines, passiveUpgradeBaseline, dailyLimitPatchUpgradeBaseline, readUpgradeBaseline } from './prepare-upgrade-baseline.mjs';
+import { retainedViewBaselines, passiveUpgradeBaseline, dailyLimitPatchUpgradeBaseline, dailyLimitBfcacheUpgradeBaseline, readUpgradeBaseline } from './prepare-upgrade-baseline.mjs';
 import { runVersionUpgrade, upgradeUntil, upgradeTimezone } from './version-upgrade.mjs';
 import { runtimePaths } from '../tools/package-store.js';
 import { expectedVersion } from './target-version.mjs';
@@ -237,6 +239,41 @@ for(const [label,baseline,update] of [
     }finally{
       try{await e.close();}finally{
         try{await desktop?.close();}finally{await origin?.close();if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}
+      }
+    }
+  }
+});
+
+for(const update of [false,true]) base(`native Daily Limit BFCache: ${update?'5.8.1 update':'current no-update control'}`,
+  {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
+  assert.equal(info.project.use.headless,false);
+  const current=path.resolve(process.env.BD_EXTENSION_PATH||fileURLToPath(new URL('..',import.meta.url)));
+  const manifest=JSON.parse(await readFile(path.join(current,'manifest.json'),'utf8'));
+  assert.equal(manifest.version,expectedVersion);
+  const previous=update?await readUpgradeBaseline(undefined,dailyLimitBfcacheUpgradeBaseline):null;
+  const root=await mkdtemp(path.join(tmpdir(),'bd-daily-bfcache-'));
+  const stable=path.join(root,'runtime');await mkdir(stable);
+  for(const name of runtimePaths)await cp(path.join(previous?.runtime||current,name),path.join(stable,name),{recursive:true});
+  const initial=previous?.manifest||manifest;
+  const e=new ExtensionHarness(path.join(root,'profile'),info,initial,stable);
+  if(previous)e.upgradeBaseline=previous;
+  e.allowNativeUpgradeManager=update;
+  const evidence={from:initial.version,to:manifest.version,update};
+  let desktop,server;
+  try {
+    server=await startNavigationCacheFixture();e.navigationFixture=server;
+    desktop=await startNativeWindowManager(info.outputPath('desktop'));
+    await e.launch({timezone:upgradeTimezone()});
+    await runDailyLimitBfcache(e,{current,manifest,root,stable,server,evidence,update});
+    assert.deepEqual(e.pageErrors,[]);
+  }finally{
+    try {
+      evidence.network=server?.requests;
+      if(e.nativeOwner?.activity&&e.id)evidence.native=e.nativeOwner.activity.snapshot(e.id);
+      await info.attach('native-daily-bfcache',{body:JSON.stringify(evidence,null,2),contentType:'application/json'});
+    }finally{
+      try{await e.close();}finally{
+        try{await desktop?.close();}finally{await server?.close();if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}
       }
     }
   }

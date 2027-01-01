@@ -1698,17 +1698,22 @@ chrome.tabs.onRemoved?.addListener(tabId => {
   void redirectNavigationGuard.removed(tabId).catch(error => logger.info('Redirect tab cleanup failed:', error));
 });
 
-chrome.tabs.onActivated.addListener((activeInfo) => {
-  void chrome.tabs.get(activeInfo.tabId)
-    .then(tab => dailyLimitTracker.sample('tab_activated', new Date(), tab))
+chrome.tabs.onActivated.addListener(() => {
+  // Queue the activation boundary at native receipt; an asynchronous tabs.get
+  // can allow a focus sample to discard the previous visible segment first.
+  // The serialized tracker already resolves the actual foreground tab.
+  const observedAt = new Date();
+  void dailyLimitTracker.sample('tab_activated', observedAt)
     .catch(error => logger.info('Daily limit tab activation sample failed:', error));
 });
 
 let windowFocusEventSequence = 0;
 chrome.windows?.onFocusChanged?.addListener(windowId => {
+  const observedAt = new Date();
   const handleNativeFocus = () => {
     const sequence = ++windowFocusEventSequence;
     return runAsyncHandler(ASYNC_HANDLER_OPERATIONS.WINDOW_FOCUS_CHANGED, async () => {
+      let focusWindowId = windowId, sampledAt = observedAt;
       if (windowId === chrome.windows.WINDOW_ID_NONE) {
         // NONE can arrive after another window gained focus. Reconcile the
         // current native state instead of leaving its visible segment paused.
@@ -1720,12 +1725,18 @@ chrome.windows?.onFocusChanged?.addListener(windowId => {
         }
         // An awaited reply must not pause/resume after a newer focus event.
         if (sequence !== windowFocusEventSequence) return;
-        if (!Array.isArray(windows) || !windows.some(window => window.focused === true)) {
+        const focused = Array.isArray(windows) ? windows.filter(window => window.focused === true) : [];
+        if (!focused.length) {
           await dailyLimitTracker.pause('window_focus_lost');
           return;
         }
+        // NONE is not a positive native window ID. Only an unambiguous
+        // current window may participate in the same-window boundary check,
+        // which independently verifies focus again inside the queue.
+        focusWindowId = focused.length === 1 ? focused[0].id : null;
+        sampledAt = new Date();
       }
-      await dailyLimitTracker.sample('window_focus_gained');
+      await dailyLimitTracker.sample('window_focus_gained', sampledAt, null, focusWindowId);
     });
   };
   const required = requiresDailyLimitWindowFocus();

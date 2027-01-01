@@ -456,7 +456,7 @@ export function createDailyLimitTracker({
       getLocalDateKey(new Date(timestamp)) === getLocalDateKey(receivedAt);
   }
 
-  async function sampleOnce(reason = 'event', now = new Date(), tabHint = null, transition = null) {
+  async function sampleOnce(reason = 'event', now = new Date(), tabHint = null, transition = null, focusWindowId = null) {
     if (ensureStateReady) await ensureStateReady();
     const generation = getStateGeneration();
     const shouldContinue = () => generation === getStateGeneration();
@@ -501,7 +501,23 @@ export function createDailyLimitTracker({
       }
     }
 
-    // A rules/list/access change can complete while the visibility probe waits.
+    // A focus event can arrive before activation. Only a changed foreground
+    // tab in the same previously verified focused desktop window is a known
+    // boundary. A stale/ambiguous/other-window gain cannot close old usage.
+    let sameWindowTabBoundary = false;
+    if (reason === 'window_focus_gained' && Number.isInteger(focusWindowId) && focusWindowId >= 0 &&
+        debugState.resolution === 'matched' && debugState.windowId === focusWindowId &&
+        lastVisibleSample?.lastSampleAt === debugState.lastSampleAt &&
+        lastVisibleSample.windowFocusRequired === true && lastVisibleSample.windowFocused === true &&
+        context.tab?.windowId === focusWindowId && context.tab.id !== debugState.tabId &&
+        typeof windowsApi?.get === 'function') {
+      try {
+        const window = await windowsApi.get(focusWindowId);
+        sameWindowTabBoundary = window?.id === focusWindowId && window.focused === true;
+      } catch { /* Unknown native focus is not an accounting boundary. */ }
+    }
+
+    // A rules/list/access or focus change can complete during either probe.
     // Leave the remapped stored segment intact for the next current sample.
     if (!shouldContinue()) return superseded();
     const activeKeys = context.status === 'matched' && context.rule
@@ -512,7 +528,7 @@ export function createDailyLimitTracker({
     const result = await dailyLimitManager.recordSample(activeKeys, now, {
       // If a native focus event was missed, the old segment's end is unknown.
       // Preserve spent time but do not charge an unverified background gap.
-      closePreviousSegment: SEGMENT_BOUNDARY_REASONS.has(reason) &&
+      closePreviousSegment: (SEGMENT_BOUNDARY_REASONS.has(reason) || sameWindowTabBoundary) &&
         context.status !== 'window_unfocused' && context.status !== 'window_focus_unavailable',
       shouldContinue
     });
@@ -585,8 +601,8 @@ export function createDailyLimitTracker({
     return result;
   }
 
-  function sample(reason = 'event', now = new Date(), tabHint = null) {
-    return enqueueOperation(() => sampleOnce(reason, now, tabHint));
+  function sample(reason = 'event', now = new Date(), tabHint = null, focusWindowId = null) {
+    return enqueueOperation(() => sampleOnce(reason, now, tabHint, null, focusWindowId));
   }
 
   function pause(reason = 'pause', now = new Date()) {

@@ -485,6 +485,64 @@ async function withWorker(callback, {
   }
 }
 
+// Chrome delivers tab activation and window focus through independent APIs.
+for (const scenario of [
+  {name:'activation first',focusFirst:false,windowId:7,expected:1900},
+  {name:'focus first',focusFirst:true,windowId:7,expected:1900},
+  {name:'NONE reconciles to the verified same window',focusFirst:true,windowId:-1,expected:1900},
+  {name:'unrelated window gain',focusFirst:true,windowId:8,expected:0},
+  {name:'unverified same-window gain',focusFirst:true,windowId:7,focusRead:'unfocused',expected:0},
+  {name:'mismatched focus read',focusFirst:true,windowId:7,focusRead:'wrong-id',expected:0},
+  {name:'failed focus read',focusFirst:true,windowId:7,focusRead:'error',expected:0},
+  {name:'ambiguous NONE reconciliation',focusFirst:true,windowId:-1,ambiguous:true,expected:0}
+]) test('native Daily Limit tab/focus race: '+scenario.name, async () => {
+  const start = new Date(2026, 10, 14, 12);
+  await withControlledClock(start, async clock => {
+    await withWorker(async ({ api, alarm }) => {
+      const tracked = {id: 11, windowId: 7, active: true, url: 'https://limited.example/start'};
+      const keeper = {id: 12, windowId: 7, active: false, url: 'about:blank'};
+      api.tabs.values = [tracked, keeper];
+      await alarm({name: 'update_scheduled_rules'});
+      assert.deepEqual(api.storage.local.data.dailyRuleUsage.lastSample.assignmentKeys, ['1:general']);
+      const pendingGet = createDeferred(), originalGet = api.tabs.get;
+      api.tabs.get = id => id === keeper.id ? pendingGet.promise : originalGet(id);
+      clock.set(new Date(start.getTime() + 1900));
+      tracked.active = false; keeper.active = true;
+      if (scenario.focusRead === 'unfocused') api.windows.get = async id => ({id,focused:false});
+      if (scenario.focusRead === 'wrong-id') api.windows.get = async id => ({id:id+1,focused:true});
+      if (scenario.focusRead === 'error') api.windows.get = async () => { throw new Error('gone'); };
+      if (scenario.ambiguous) api.windows.getAll = async () => [{id:7,focused:true},{id:8,focused:true}];
+      const activate = () => api.tabs.onActivated.listeners[0]({tabId:keeper.id,windowId:7});
+      const gain = () => api.windows.onFocusChanged.listeners[0](scenario.windowId);
+      let activation;
+      if (scenario.focusFirst) {
+        await gain();
+        clock.set(new Date(start.getTime() + 2100));
+        activation = activate();
+      } else {
+        activation = activate();
+        clock.set(new Date(start.getTime() + 2100));
+        await gain();
+      }
+      pendingGet.resolve(keeper);
+      await activation;
+      await new Promise(resolve => setImmediate(resolve));
+      const usage=api.storage.local.data.dailyRuleUsage;
+      assert.equal(1000*(usage.usageSeconds['1:general']||0)+(usage.usageRemaindersMs?.['1:general']||0),scenario.expected);
+      assert.deepEqual(usage.lastSample.assignmentKeys,[]);
+      assert.equal(api.alarmValues.has('daily_limit_deadline'),false);
+    }, {
+      supportsWindows:true,visibleTabs:true,
+      local:{rules:[makeDailyLimitRule(1,'general',{blockURL:'limited.example',minutes:10})],activeRuleListId:'general'},
+      configureApi(api) {
+        api.runtime.getPlatformInfo=async()=>({os:'linux'});
+        api.windows.get=async id=>({id,focused:true});
+        api.windows.getAll=async()=>[{id:7,focused:true}];
+      }
+    });
+  });
+});
+
 test('Android worker counts visible pages with a Windows API and ignores misleading window-focus events', async () => {
   await withControlledClock(new Date(2026, 10, 14, 12), async clock => {
     let visibility = 'visible', windowReads = 0;

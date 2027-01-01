@@ -1,4 +1,8 @@
-# BlockDistraction Chromium E2E **5.8.1**
+# BlockDistraction Chromium E2E **5.8.2**
+
+## 5.8.2 Daily Limit history and native focus ordering
+
+Two headed native upgrade-group cases cover the current package without update and a pinned 5.8.1→current replacement while a matching page is cached. Only a trusted persisted pageshow with unchanged token/timeOrigin/draft and no origin GET counts as a restore. An upgrade-induced fresh document is recorded separately. Both scenarios require subsequent real Back/Forward traversal, observed active elapsed time, exact hidden/frozen budget, native alarm and DNR, and independent blocked/allowed HTTP gates before worker reads. Native ActivityLog is a request/callback journal, not a storage commit receipt or raw DOM listener inspector.
 
 ## 5.8.1 Daily Limit update recovery
 
