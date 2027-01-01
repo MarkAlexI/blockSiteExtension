@@ -109,3 +109,45 @@ export function assertActiveDeadline(before,events) {
   assertNaturalExhaustion(events,due);
   return due;
 }
+
+// Closing the exhausted matching tab is intentional. Accept only the exact
+// target's native removal, causally after the real deadline, exhausted usage
+// write and DNR addition. ActivityLog may redact tabs.remove arguments, so
+// identify the removed tab from tabs.onRemoved and the live Page separately.
+// A prefix can be inspected while CDP and native ActivityLog settle.
+export function activeExpiryClosure(events,target,survivorIds) {
+  const callbacks=api=>events.filter(e=>e.category==='api_event_callback'&&e.api===api);
+  const requests=events.filter(e=>call(e,'tabs.remove'));
+  const removals=callbacks('tabs.onRemoved');
+  assert.ok(requests.length<=1,'only one native tab removal request');
+  assert.ok(removals.length<=1,'only the exhausted matching tab may close');
+  for(const api of ['tabs.onCreated','tabs.onReplaced','tabs.onDetached','tabs.onAttached'])
+    assert.deepEqual(callbacks(api),[],'no tab topology change: '+api);
+  assert.ok(!events.some(e=>call(e,'tabs.create')),'no replacement tab needed with surviving fixture tabs');
+  const request=requests[0]??null,removal=removals[0]??null;
+  const alarms=deliveries(events),adds=dnrAdds(events);
+  assert.ok(alarms.length<=1,'no duplicate native deadline delivery');
+  if(adds.length)assert.ok(alarms.length===1&&adds.every(e=>e.sequence>alarms[0].sequence),
+    'no premature DNR request');
+  if(request) {
+    assert.equal(alarms.length,1,'tab closure requires one native deadline callback');
+    assert.ok(adds.length>0&&adds.every(e=>e.sequence<request.sequence),
+      'tab closure follows the deadline and DNR block request');
+    assert.ok(dailyWrites(events).some(s=>s.event.sequence>alarms[0].sequence&&
+      s.event.sequence<adds[0].sequence&&spentMs(s)>=dailyBudgetMs),'tab closure follows native exhaustion write');
+  }
+  if(removal) {
+    assert.ok(request&&removal.sequence>request.sequence,'no unsolicited or premature tab removal');
+    assert.equal(removal.args?.[0],target.id,'the exact exhausted native tab must close');
+    assert.equal(removal.args?.[1]?.windowId,target.windowId,'the original browser window survives');
+    assert.equal(removal.args?.[1]?.isWindowClosing,false,'must not close the fixture window');
+  }
+  for(const activation of callbacks('tabs.onActivated')) {
+    assert.ok(request&&activation.sequence>request.sequence,'no foreground activation before enforcement');
+    assert.ok(survivorIds.includes(activation.args?.[0]?.tabId)&&activation.args?.[0]?.windowId===target.windowId,
+      'only a surviving fixture tab can be activated after enforcement');
+  }
+  for(const focus of callbacks('windows.onFocusChanged'))
+    assert.ok(request&&focus.sequence>request.sequence,'no window focus change before enforcement');
+  return {request,removal};
+}

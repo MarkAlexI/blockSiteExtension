@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {dailyKey,spentMs,assertHiddenActivity,assertResumedBudget,assertNativeDeadline,assertVisibleActivity,
-  assertNaturalExhaustion,assertRetainedDocument,assertActiveDeadline} from '../e2e/daily-limit-upgrade-evidence.mjs';
+  assertNaturalExhaustion,assertRetainedDocument,assertActiveDeadline,activeExpiryClosure} from '../e2e/daily-limit-upgrade-evidence.mjs';
 
 const usage=()=>({version:2,date:'2026-12-31',usageSeconds:{[dailyKey]:43},
   usageRemaindersMs:{[dailyKey]:417},lastSample:{timestamp:90000,assignmentKeys:[]}});
@@ -93,4 +93,47 @@ test('active update oracle accepts surviving or correctly rearmed native deadlin
   const reset=resumed();reset.dailyRuleUsage.usageSeconds[dailyKey]=33;
   const extended=exhaustion();extended[0].args[1].when=126583;
   assert.throws(()=>assertActiveDeadline(before,[write(reset.dailyRuleUsage,1,100000),...extended]),/grant more time/);
+});
+
+const target={id:70,windowId:4},survivorIds=[71,72];
+const closeRequest=()=>event(6,116802,'tabs.remove',[['<arg_url>']]);
+const removed=()=>event(7,116804,'tabs.onRemoved',[70,{windowId:4,isWindowClosing:false}],'api_event_callback');
+const activated=()=>event(8,116805,'tabs.onActivated',[{tabId:71,windowId:4}],'api_event_callback');
+const closeTrace=()=>[...exhaustion().slice(0,-1),closeRequest(),removed(),activated(),
+  {...clear(),sequence:9}];
+const closure=events=>activeExpiryClosure(events,target,survivorIds);
+
+test('active expiry oracle permits the exact native tab to close only after deadline, exhaustion and DNR',()=>{
+  const trace=closeTrace();
+  for(let i=0;i<=trace.length;i++) {
+    const partial=closure(trace.slice(0,i));
+    assert.equal(Boolean(partial.request),i>=5);
+    assert.equal(Boolean(partial.removal),i>=6);
+  }
+  const finished=closure(trace);
+  assert.equal(finished.removal.args[0],target.id);
+  assertNaturalExhaustion(trace,116583);
+});
+
+for(const [name,mutate] of [
+  ['missing alarm',a=>a.splice(1,1)],
+  ['premature DNR even before closure starts',a=>a.splice(1,a.length-1,add())],
+  ['duplicate alarm',a=>a.push({...deliver(),sequence:10})],
+  ['missing native exhaustion write',a=>a.splice(2,1)],
+  ['early DNR',a=>a[3].sequence=2],
+  ['missing DNR request',a=>a.splice(3,1)],
+  ['premature removal request',a=>a[4].sequence=2],
+  ['unsolicited removal',a=>a.splice(4,1)],
+  ['wrong closed tab',a=>a[5].args[0]=71],
+  ['wrong original window',a=>a[5].args[1].windowId=5],
+  ['window closure',a=>a[5].args[1].isWindowClosing=true],
+  ['duplicate removal',a=>a.push({...removed(),sequence:10})],
+  ['premature activation',a=>a[6].sequence=2],
+  ['unexpected successor',a=>a[6].args[0].tabId=99],
+  ['premature focus change',a=>a.push(event(2,100003,'windows.onFocusChanged',[4],'api_event_callback'))],
+  ['new tab',a=>a.push(event(2,100003,'tabs.onCreated',[{id:99}],'api_event_callback'))],
+  ['replacement tab request',a=>a.push(event(2,100003,'tabs.create',[{}]))]
+])test('active expiry closure oracle rejects '+name,()=>{
+  const trace=closeTrace();mutate(trace);
+  assert.throws(()=>closure(trace));
 });
