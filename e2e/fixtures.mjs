@@ -25,6 +25,7 @@ import { extensionWorker } from './extension-worker.mjs';
 import { waitForPreseedStartup } from './preseed-startup.mjs';
 import { readNativeI18n, requireNativeI18n } from './native-i18n.mjs';
 import { requireWorkerCatalogBeforeCleanup } from './native-worker-catalog.mjs';
+import { READER_TAB_COUNT, usesPreparedReaderTabs, preparedReaderTabs } from './prepared-reader-tabs.mjs';
 import { readNativeAudioOutput } from './native-audio-output.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,6 +140,7 @@ export class ExtensionHarness {
     if (afterPersistentInstall && (this.installed || this.testInfo.project.use.headless !== false)) {
       throw new Error('The early install hook requires a fresh, headed native profile');
     }
+    const readerTabs = usesPreparedReaderTabs(process.platform, this.testInfo.tags);
     const persistentInstall = Boolean(afterPersistentInstall) || this.testInfo.tags.includes('@native-startup-restore');
     this.timezone = timezone;
     const nativeNetwork = this.nativeRedirectCacheFixture || this.prefetchFixture;
@@ -243,6 +245,7 @@ export class ExtensionHarness {
           // those defaults. External process launch is independent of this.
           noDefaults: this.testInfo.tags.includes('@native-visibility'),
           prepareOptions: { waitForInstall, installTitle, restoreSession,
+            blankPageCount: readerTabs ? READER_TAB_COUNT : 1,
             beforeInstallReady: readiness => requireWorkerCatalogBeforeCleanup(this.nativeOwner.endpoint,
               readiness, { testInfo: this.testInfo,
                 browserWebSocketDebuggerUrl: this.nativeOwner.webSocketDebuggerUrl }) },
@@ -253,9 +256,12 @@ export class ExtensionHarness {
         setupStage = 'select native default context';
         [this.context] = this.nativeBrowser.contexts();
         expect(this.context, 'native default browser context').toBeTruthy();
+        if (readerTabs) {
+          this.readerTabBank = preparedReaderTabs(this.context.pages());
+        }
         // Keep a blank tab while closing the install/onboarding tabs below.
         // Native headed Chrome can quit when its last browser window closes.
-        if (!restoreSession && !this.context.pages().some(page => page.url() === 'about:blank')) await this.context.newPage();
+        if (!readerTabs && !restoreSession && !this.context.pages().some(page => page.url() === 'about:blank')) await this.context.newPage();
         setupStage = 'start tracing and configure routes';
         await this.configureContext();
       } catch (error) {
@@ -541,8 +547,14 @@ export class ExtensionHarness {
     }, { pro, legacy, rules, usage, active, pending, rawUsage, retainedKey, focus, showNotifications, key: TEST_KEY, lists: LISTS });
   }
 
+  async createScenarioPage() {
+    return this.readerTabBank ? this.readerTabBank.take() : this.context.newPage();
+  }
+
+  assertReaderTabsConsumed() { this.readerTabBank?.assertConsumed(); }
+
   async openOptions() {
-    const page = await this.context.newPage();
+    const page = await this.createScenarioPage();
     page.on('pageerror', error => this.pageErrors.push(error.message));
     page.on('dialog', dialog => dialog.type() === 'prompt' ? dialog.dismiss() : dialog.accept());
     await page.goto(`chrome-extension://${this.id}/options/options.html`);
@@ -570,7 +582,7 @@ export class ExtensionHarness {
   get popupUrl() { return `chrome-extension://${this.id}/index.html`; }
 
   async newPage(url = 'about:blank') {
-    const page = await this.context.newPage();
+    const page = await this.createScenarioPage();
     page.on('pageerror', error => this.pageErrors.push(error.message));
     await page.goto(url);
     return page;
@@ -612,7 +624,7 @@ export class ExtensionHarness {
   }
 
   async assertBlocked(url, reason = null) {
-    const page = await this.context.newPage();
+    const page = await this.createScenarioPage();
     await page.goto(url);
     await expect(page).toHaveURL(new RegExp(`^chrome-extension://${this.id}/blocked\\.html`));
     if (reason) expect(new URL(page.url()).searchParams.get('reason')).toBe(reason);

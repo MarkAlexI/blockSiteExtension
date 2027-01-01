@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import path from 'node:path';
+import {READER_TAB_COUNT, usesPreparedReaderTabs, preparedReaderTabs} from '../e2e/prepared-reader-tabs.mjs';
 import {temporaryExtensionOptions, persistentStartupArgs, requiresNativeInstallReadiness} from '../e2e/native-install.mjs';
 
 function responseTags() {
@@ -16,12 +17,18 @@ function responseTags() {
   return registrations[0].tag;
 }
 
-async function launch(tags, {failPersistent = false, earlyPopup = false} = {}) {
+async function launch(tags, {failPersistent = false, earlyPopup = false, platform = 'linux'} = {}) {
   const source = readFileSync(new URL('../e2e/fixtures.mjs', import.meta.url), 'utf8');
   const body = source.slice(source.indexOf('export class ExtensionHarness'), source.indexOf('export const test ='))
     .replace('export class ExtensionHarness', 'class ExtensionHarness');
   const calls = [], id = 'owned', worker = {url: () => 'chrome-extension://owned/scripts/service_worker.js', async evaluate() { return true; }};
-  const context = {on() {}, serviceWorkers: () => [worker], pages: () => [
+  const readerTabs = usesPreparedReaderTabs(platform, tags);
+  const bankPages = Array.from({length: READER_TAB_COUNT}, (_, index) => ({
+    url: () => 'about:blank', isClosed: () => false, async bringToFront() { calls.push({type: 'activate prepared tab', index}); }
+  }));
+  const context = {on() {}, serviceWorkers: () => [worker], async newPage() {
+    calls.push({type: 'create page'}); throw new Error('unexpected scenario page creation');
+  }, pages: () => readerTabs ? bankPages : [
     {url: () => 'about:blank'},
     {url: () => `chrome-extension://${id}/options/options.html`, async close() { calls.push({type: 'close install page'}); }}
   ]};
@@ -31,7 +38,8 @@ async function launch(tags, {failPersistent = false, earlyPopup = false} = {}) {
   const expect = value => ({toBeTruthy() { assert.ok(value); }, toBe(expected) { assert.equal(value, expected); }});
   expect.poll = read => ({async toBe(expected) { assert.equal(await read(), expected); }});
   const dependencies = {
-    process: {platform: 'linux', env: {}}, path, expect, temporaryExtensionOptions, persistentStartupArgs,
+    process: {platform, env: {}}, path, expect, temporaryExtensionOptions, persistentStartupArgs,
+    READER_TAB_COUNT, usesPreparedReaderTabs, preparedReaderTabs,
     requiresNativeInstallReadiness,
     freePort: async () => 1234,
     chromium: {executablePath: () => '/pinned/chromium', async launchPersistentContext(profile, options) {
@@ -104,4 +112,18 @@ test('the fresh install Popup interaction runs after native install and before O
   assert.deepEqual(calls.map(call => call.type), ['native process', 'native preparation', 'native add-on installed',
     'early Popup interaction', 'wait for localized Options', 'context configuration', 'close install page']);
   assert.equal(harness.installed, true);
+});
+
+test('the actual macOS reader harness uses all six native pages with no later context.newPage', async () => {
+  const {calls, harness} = await launch(['@native-reader-tabs'], {platform: 'darwin'});
+  const prepared = calls.find(call => call.type === 'native preparation').options;
+  assert.equal(prepared.prepareOptions.blankPageCount, 6);
+  assert.equal(prepared.noDefaults, false);
+  const pages = [];
+  for (let i = 0; i < 6; i++) pages.push(await harness.createScenarioPage());
+  assert.equal(new Set(pages).size, 6);
+  harness.assertReaderTabsConsumed();
+  assert.equal(calls.filter(call => call.type === 'activate prepared tab').length, 6);
+  assert.equal(calls.filter(call => call.type === 'create page').length, 0);
+  await assert.rejects(harness.createScenarioPage(), /exhausted/);
 });

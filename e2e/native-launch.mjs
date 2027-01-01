@@ -18,10 +18,14 @@ export async function targetsAt(endpoint, { timeout = 1000 } = {}) {
 // restored pages before connectOverCDP: a page with an unresponsive renderer
 // must not block Playwright's page initialization. Keep one fresh blank tab.
 export async function prepareNativePages(endpoint, {
-  waitForInstall = false, installTitle, timeout = 15_000, restoreSession = false,
+  waitForInstall = false, installTitle, timeout = 15_000, restoreSession = false, blankPageCount = 1,
   beforeInstallReady, beforePageCleanup,
   now = Date.now, sleep = pause, discoverTargets = targetsAt
 } = {}) {
+  if (!Number.isInteger(blankPageCount) || blankPageCount < 1 || blankPageCount > 6) {
+    throw new Error('Invalid native blank page count');
+  }
+  if (restoreSession && blankPageCount !== 1) throw new Error('Session restoration cannot preallocate blank pages');
   // A startup-restore scenario must observe Chrome's original restored tabs.
   // Never create a keeper, close a target or reload a document on this path.
   if (restoreSession) {
@@ -135,13 +139,22 @@ export async function prepareNativePages(endpoint, {
   await beforePageCleanup?.({ targets, installReady, timeout: Math.max(1, deadline - now()) });
   // A restored about:blank renderer can also be stale. Create the keeper before
   // closing any old target so headed Chrome never loses its last browser window.
-  const response = await fetch(`${endpoint}/json/new?about:blank`, {
-    method: 'PUT', signal: AbortSignal.timeout(1000)
-  });
-  if (!response.ok) throw new Error(`Native Chromium blank page creation: HTTP ${response.status}`);
-  const keeper = await response.json();
-  if (!keeper.id || keeper.type !== 'page' || keeper.url !== 'about:blank') {
-    throw new Error(`Native Chromium unexpected blank page: ${JSON.stringify(keeper)}`);
+  const createBlank = async () => {
+    const remaining = blankPageCount > 1 ? deadline - now() : 1000;
+    if (remaining <= 0) throw new Error('Native Chromium blank page creation exceeded the setup deadline');
+    const response = await fetch(`${endpoint}/json/new?about:blank`, {
+      method: 'PUT', signal: AbortSignal.timeout(Math.min(1000, remaining))
+    });
+    if (!response.ok) throw new Error(`Native Chromium blank page creation: HTTP ${response.status}`);
+    const target = await response.json();
+    if (!target.id || target.type !== 'page' || target.url !== 'about:blank') {
+      throw new Error(`Native Chromium unexpected blank page: ${JSON.stringify(target)}`);
+    }
+    return target;
+  };
+  const keeper = await createBlank();
+  if (blankPageCount > 1 && targets.some(target => target.id === keeper.id)) {
+    throw new Error('Native Chromium duplicate blank page identity');
   }
   targets = await readTargets();
   const closedTargets = [];
@@ -163,7 +176,26 @@ export async function prepareNativePages(endpoint, {
   if (!targets.some(target => target.type === 'page' && target.id === keeper.id && target.url === 'about:blank')) {
     throw new Error('Native Chromium page cleanup lost the last blank browser tab');
   }
-  return { installObserved, installReady, keeper, closedTargets, remainingTargets: targets, targetDiscovery, preparationPhases };
+  // A reader test can need several independent real tabs. Create them while
+  // no Playwright renderer session is attached (before any reader is opened).
+  // Each creation is a single mutation; never retry on an ambiguous reply.
+  const keepers = [keeper];
+  while (keepers.length < blankPageCount) {
+    const target = await createBlank();
+    if (keepers.some(item => item.id === target.id) || closedTargets.some(item => item.id === target.id)) {
+      throw new Error('Native Chromium duplicate blank page identity');
+    }
+    keepers.push(target);
+  }
+  if (blankPageCount > 1) {
+    targets = await readTargets();
+    const pages = targets.filter(target => target.type === 'page');
+    if (pages.length !== keepers.length || !keepers.every(keeper =>
+      pages.some(page => page.id === keeper.id && page.url === 'about:blank'))) {
+      throw new Error('Native Chromium preallocated blank pages are not all present and fresh');
+    }
+  }
+  return { installObserved, installReady, keeper, keepers, closedTargets, remainingTargets: targets, targetDiscovery, preparationPhases };
 }
 
 export function nativeChromiumArgs({ profile, port, headless, args = [], activityLog = false, restoreSession = false }) {

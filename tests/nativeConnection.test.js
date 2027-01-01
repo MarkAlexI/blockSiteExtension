@@ -11,7 +11,7 @@ const worker = { id: 'worker', type: 'service_worker', url: 'chrome-extension://
 async function nativeModel(t, initial = [blank, options, worker], { noDefaults = true } = {}) {
   const targets = new Map(initial.map(target => [target.id, target]));
   const connections = [], requests = [], events = [], observations = [];
-  let reads = 0, resolvePolled;
+  let reads = 0, creates = 0, resolvePolled;
   const polled = new Promise(resolve => { resolvePolled = resolve; });
   const discoverTargets = async () => {
     requests.push({ method: 'GET', url: '/json/list' });
@@ -32,7 +32,7 @@ async function nativeModel(t, initial = [blank, options, worker], { noDefaults =
       // It does not assert that native Chrome always fails with an attached one.
       response.writeHead(409); response.end('CDP client still attached during target mutation');
     } else if (request.url === '/json/new?about:blank' && request.method === 'PUT') {
-      const keeper = { ...blank, id: 'keeper' };
+      const keeper = { ...blank, id: ++creates === 1 ? 'keeper' : 'keeper-' + creates };
       targets.set(keeper.id, keeper);
       events.push('create keeper');
       response.end(JSON.stringify(keeper));
@@ -365,4 +365,23 @@ test('restoration refuses an installer before connecting or touching original pa
   assert.equal(installs, 0);
   assert.deepEqual(model.connections, []);
   assert.deepEqual(model.requests, []);
+});
+
+test('all six native reader targets exist before the only scenario CDP connection starts', async t => {
+  const model = await nativeModel(t);
+  let verified = false;
+  await connectPreparedNativeBrowser(model.browserType, model.owner, {
+    prepareOptions: { waitForInstall: true, installTitle: options.title, blankPageCount: 6 },
+    async onPrepared(prepared) {
+      assert.equal(prepared.keepers.length, 6);
+      assert.equal(prepared.remainingTargets.filter(target => target.type === 'page').length, 6);
+      assert.equal(model.connections.length, 0);
+      verified = true;
+    }
+  });
+  assert.equal(verified, true);
+  assert.equal(model.connections.length, 1);
+  assert.equal(model.requests.filter(request => request.url === '/json/new?about:blank').length, 6);
+  assert.equal(model.events.filter(event => event === 'create keeper').length, 6);
+  assert.ok(model.events.lastIndexOf('create keeper') < model.events.indexOf('connect 1'));
 });

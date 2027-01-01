@@ -61,7 +61,7 @@ function move(state, id, from, to) {
 
 export const readerScenarios = [
   {
-    id: '18',
+    id: '18', prepareReaderTabs: true,
     title: 'readers stay consistent through three sequential delete/import cycles without restoring spent keys',
     async run(e) {
       await e.seed({ rules: [rule(21)], usage: { '21:general': 840 } });
@@ -95,6 +95,7 @@ export const readerScenarios = [
         await settled(e, {}, ids);
         await e.assertBlocked(`http://${domain}/page`);
       }
+      e.assertReaderTabsConsumed();
     }
   },
   {

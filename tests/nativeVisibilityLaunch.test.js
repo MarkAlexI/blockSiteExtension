@@ -22,14 +22,14 @@ test('native visibility launch and restart use the same explicit isolated profil
 });
 
 async function devtools(t, initial, {
-  stallListReads = 0, listStatus = 200, listBody, coldListDelayMs = 0, delayListBody = false
+  stallListReads = 0, listStatus = 200, listBody, coldListDelayMs = 0, delayListBody = false, duplicateKeeperAt = 0, failKeeperAt = 0
 } = {}) {
   const targets = new Map(initial.map(target => [target.id, target]));
   const requests = [];
   let firstRead, secondRead;
   const requested = new Promise(resolve => { firstRead = resolve; });
   const polled = new Promise(resolve => { secondRead = resolve; });
-  let reads = 0, listReady = false;
+  let reads = 0, creates = 0, listReady = false;
   const server = createServer((request, response) => {
     requests.push({ method: request.method, url: request.url });
     response.setHeader('content-type', 'application/json');
@@ -50,7 +50,9 @@ async function devtools(t, initial, {
         response.once('close', () => clearTimeout(timer));
       } else reply();
     } else if (request.url === '/json/new?about:blank' && request.method === 'PUT') {
-      const target = { id: 'created-blank', type: 'page', url: 'about:blank' };
+      ++creates;
+      if (creates === failKeeperAt) { response.writeHead(500); response.end('creation failed'); return; }
+      const target = { id: creates === 1 || creates === duplicateKeeperAt ? 'created-blank' : 'created-blank-' + creates, type: 'page', url: 'about:blank' };
       targets.set(target.id, target);
       response.end(JSON.stringify(target));
     } else if (request.url.startsWith('/json/close/')) {
@@ -418,4 +420,36 @@ test('a confirmed worker catalog cannot hide a literal translation key in Option
   assert.equal(elapsed, 14500);
   assert.ok(api.requests.every(row => row.url === '/json/list'));
   assert.deepEqual([...api.targets.values()], [blank, worker, untranslated]);
+});
+
+test('reader setup preallocates six distinct fresh blank native targets before CDP attach', async t => {
+  const api = await devtools(t, [blank, options, worker]);
+  const result = await prepareNativePages(api.endpoint, { blankPageCount: 6 });
+  const pages = result.remainingTargets.filter(target => target.type === 'page');
+  assert.equal(pages.length, 6);
+  assert.equal(new Set(pages.map(target => target.id)).size, 6);
+  assert.ok(pages.every(target => target.url === 'about:blank' && target.id !== blank.id));
+  assert.deepEqual(result.keepers.map(target => target.id), pages.map(target => target.id));
+  assert.equal(api.requests.filter(r => r.url === '/json/new?about:blank').length, 6);
+  assert.equal(api.requests.filter(r => r.url === '/json/close/options').length, 1);
+  assert.equal(api.requests.filter(r => r.url === '/json/close/blank').length, 1);
+  assert.ok(api.targets.has(worker.id));
+});
+
+test('reader setup rejects duplicate native target identities instead of retrying', async t => {
+  const api = await devtools(t, [blank, worker, options], { duplicateKeeperAt: 2 });
+  await assert.rejects(prepareNativePages(api.endpoint, { blankPageCount: 6 }), /duplicate blank page/);
+  assert.equal(api.requests.filter(r => r.url === '/json/new?about:blank').length, 2);
+});
+
+test('reader setup rejects failed native target creation instead of retrying', async t => {
+  const api = await devtools(t, [blank, worker, options], { failKeeperAt: 3 });
+  await assert.rejects(prepareNativePages(api.endpoint, { blankPageCount: 6 }), /blank page creation: HTTP 500/);
+  assert.equal(api.requests.filter(r => r.url === '/json/new?about:blank').length, 3);
+});
+
+test('reader setup never preallocates native tabs during session restore', async t => {
+  const api = await devtools(t, [blank, worker, options]);
+  await assert.rejects(prepareNativePages(api.endpoint, { restoreSession: true, blankPageCount: 6 }), /session restoration.*blank/i);
+  assert.deepEqual(api.requests, []);
 });
