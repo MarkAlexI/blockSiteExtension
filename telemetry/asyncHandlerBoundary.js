@@ -6,6 +6,7 @@ export const ASYNC_HANDLER_OPERATIONS = Object.freeze({
   TAB_UPDATED: 'tab_updated',
   TAB_CREATED: 'tab_created',
   STARTUP: 'startup',
+  UPDATE: 'update',
   PERMISSION_REMOVED: 'permission_removed',
   PERMISSION_ADDED: 'permission_added',
   SCHEDULED_ALARM: 'scheduled_alarm',

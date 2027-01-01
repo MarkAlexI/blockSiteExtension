@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {dailyKey,spentMs,assertHiddenActivity,assertResumedBudget,assertNativeDeadline,assertVisibleActivity,
-  assertNaturalExhaustion,assertRetainedDocument} from '../e2e/daily-limit-upgrade-evidence.mjs';
+  assertNaturalExhaustion,assertRetainedDocument,assertActiveDeadline} from '../e2e/daily-limit-upgrade-evidence.mjs';
 
 const usage=()=>({version:2,date:'2026-12-31',usageSeconds:{[dailyKey]:43},
   usageRemaindersMs:{[dailyKey]:417},lastSample:{timestamp:90000,assignmentKeys:[]}});
@@ -79,4 +79,18 @@ test('visible activity checks every accounting write, not just the first resumed
   assert.throws(()=>assertVisibleActivity(paused(),[first,inflated],99900));
   const reset=structuredClone(later);reset.args[1].dailyRuleUsage.usageSeconds[dailyKey]=40;
   assert.throws(()=>assertVisibleActivity(paused(),[first,reset],99900));
+});
+
+test('active update oracle accepts surviving or correctly rearmed native deadlines',()=>{
+  const before={...resumed(),alarms:[{name:'daily_limit_deadline',scheduledTime:116583}]};
+  assert.equal(assertActiveDeadline(before,exhaustion().slice(1)),116583);
+  assert.equal(assertActiveDeadline(before,[write(resumed().dailyRuleUsage,1,100000),...exhaustion()]),116583);
+  assert.throws(()=>assertActiveDeadline(before,exhaustion()),/foreground accounting write/);
+  assert.throws(()=>assertActiveDeadline(before,exhaustion().slice(2)),/one actual native deadline/);
+  const shortened=resumed();shortened.dailyRuleUsage.usageSeconds[dailyKey]=50;
+  const early=exhaustion();early[0].args[1].when=109583;
+  assert.throws(()=>assertActiveDeadline(before,[write(shortened.dailyRuleUsage,1,100000),...early]),/shorten/);
+  const reset=resumed();reset.dailyRuleUsage.usageSeconds[dailyKey]=33;
+  const extended=exhaustion();extended[0].args[1].when=126583;
+  assert.throws(()=>assertActiveDeadline(before,[write(reset.dailyRuleUsage,1,100000),...extended]),/grant more time/);
 });

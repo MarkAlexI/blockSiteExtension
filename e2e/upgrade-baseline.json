@@ -29,5 +29,16 @@
     ],
     "archiveSuffix": "-cws.zip",
     "flow": "passive"
+  },
+  {
+    "repository": "MarkAlexI/blockSiteExtension",
+    "commit": "a584d10a965bd9bbd619ee72db283dddd0309652",
+    "fromVersion": "5.8.0",
+    "packageTool": "tools/package-store.js",
+    "packageArgs": [
+      "chrome"
+    ],
+    "archiveSuffix": "-cws.zip",
+    "flow": "passive"
   }
 ]

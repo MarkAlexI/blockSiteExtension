@@ -7,14 +7,15 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { baselineConfig,baselineConfigs,retainedViewBaselines,passiveUpgradeBaseline,readUpgradeBaseline,withPreviousCheckout } from '../e2e/prepare-upgrade-baseline.mjs';
+import { baselineConfig,baselineConfigs,retainedViewBaselines,passiveUpgradeBaseline,dailyLimitPatchUpgradeBaseline,readUpgradeBaseline,withPreviousCheckout } from '../e2e/prepare-upgrade-baseline.mjs';
 
 test('the upgrade matrix retains the historical baseline and adds the actual last 5.6.9 runtime',()=>{
-  assert.deepEqual(baselineConfigs.map(config=>config.fromVersion),['5.4.14','5.6.9','5.7.12']);
+  assert.deepEqual(baselineConfigs.map(config=>config.fromVersion),['5.4.14','5.6.9','5.7.12','5.8.0']);
   assert.equal(baselineConfig,baselineConfigs[0]);
   assert.deepEqual(retainedViewBaselines.map(config=>config.fromVersion),['5.4.14','5.6.9']);
   assert.equal(passiveUpgradeBaseline.fromVersion,'5.7.12');
   assert.equal(passiveUpgradeBaseline.commit,'ab9de924e1ddb8a87fdbcaea6873e203abb19c01');
+  assert.equal(dailyLimitPatchUpgradeBaseline.commit,'a584d10a965bd9bbd619ee72db283dddd0309652');
 });
 
 test('local previous-package discovery survives removal of the runner output directory',async()=>{

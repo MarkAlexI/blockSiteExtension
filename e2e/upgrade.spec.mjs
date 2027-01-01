@@ -1,3 +1,4 @@
+import { runActiveDailyLimitUpgrade } from './daily-limit-active-upgrade.mjs';
 import { runDailyLimitUpgrade } from './daily-limit-upgrade.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, cp, readFile, rename, rm } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import { test as base } from 'playwright/test';
 import { ExtensionHarness } from './fixtures.mjs';
 import { extensionWorker } from './extension-worker.mjs';
 import { startNativeWindowManager } from './native-window-manager.mjs';
-import { retainedViewBaselines, passiveUpgradeBaseline, readUpgradeBaseline } from './prepare-upgrade-baseline.mjs';
+import { retainedViewBaselines, passiveUpgradeBaseline, dailyLimitPatchUpgradeBaseline, readUpgradeBaseline } from './prepare-upgrade-baseline.mjs';
 import { runVersionUpgrade, upgradeUntil, upgradeTimezone } from './version-upgrade.mjs';
 import { runtimePaths } from '../tools/package-store.js';
 import { expectedVersion } from './target-version.mjs';
@@ -197,6 +198,42 @@ base('native hidden Daily Limit update retains milliseconds and rearms a real de
       evidence.network=origin?.requests;
       if(e.nativeOwner?.activity&&e.id)evidence.native=e.nativeOwner.activity.snapshot(e.id,evidence.pauseWatermark||0);
       await info.attach('native-daily-hidden-upgrade',{body:JSON.stringify(evidence,null,2),contentType:'application/json'});
+    }finally{
+      try{await e.close();}finally{
+        try{await desktop?.close();}finally{await origin?.close();if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}
+      }
+    }
+  }
+});
+
+for(const [label,baseline,update] of [
+  ['no-update control',passiveUpgradeBaseline,false],
+  ['5.7.12 upgrade',passiveUpgradeBaseline,true],
+  ['5.8.0 patch upgrade',dailyLimitPatchUpgradeBaseline,true]
+]) base(`native foreground Daily Limit near expiry: ${label}`,
+  {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
+  assert.equal(info.project.use.headless,false);
+  const previous=await readUpgradeBaseline(undefined,baseline);
+  const current=path.resolve(process.env.BD_EXTENSION_PATH||fileURLToPath(new URL('..',import.meta.url)));
+  const manifest=update?JSON.parse(await readFile(path.join(current,'manifest.json'),'utf8')):previous.manifest;
+  if(update)assert.equal(manifest.version,expectedVersion);
+  const root=await mkdtemp(path.join(tmpdir(),'bd-daily-active-upgrade-'));
+  const stable=path.join(root,'runtime');await cp(previous.runtime,stable,{recursive:true});
+  const e=new ExtensionHarness(path.join(root,'profile'),info,previous.manifest,stable);
+  e.upgradeBaseline=previous;e.allowNativeUpgradeManager=true;
+  const evidence={from:previous.manifest.version,to:manifest.version,update};
+  let desktop,origin;
+  try {
+    origin=await createPassiveUpgradeOrigin();e.startupFixture=origin;
+    desktop=await startNativeWindowManager(info.outputPath('desktop'));
+    await e.launch({timezone:upgradeTimezone()});
+    await runActiveDailyLimitUpgrade(e,{current,manifest,root,stable,origin,evidence,update});
+    assert.deepEqual(e.pageErrors,[]);
+  }finally{
+    try {
+      evidence.network=origin?.requests;
+      if(e.nativeOwner?.activity&&e.id)evidence.native=e.nativeOwner.activity.snapshot(e.id,evidence.forkWatermark||0);
+      await info.attach('native-daily-active-upgrade',{body:JSON.stringify(evidence,null,2),contentType:'application/json'});
     }finally{
       try{await e.close();}finally{
         try{await desktop?.close();}finally{await origin?.close();if(e.browserCleanupComplete)await rm(root,{recursive:true,force:true});}

@@ -2127,6 +2127,13 @@ chrome.runtime.onInstalled.addListener(details =>
       await step('permissions', () =>
         checkAndRequestPermissions(details, { notifyIfMissing: true })
       );
+      // Extension replacement can remove one-shot alarms and invalidate
+      // retained documents' visibility observers. Restore both without
+      // waiting for a new tab event or the next minute alarm.
+      await runAsyncHandler(ASYNC_HANDLER_OPERATIONS.UPDATE, async () => {
+        await dailyLimitTracker.observeMatchingPages();
+        return dailyLimitTracker.sample('extension_update');
+      });
     } else if (details.reason === 'chrome_update' || details.reason === 'browser_update') {
       logger.log("Browser updated.");
       await step('initialize', () => initializeExtension(details));

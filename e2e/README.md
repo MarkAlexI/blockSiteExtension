@@ -1,4 +1,8 @@
-# BlockDistraction Chromium E2E **5.8.0**
+# BlockDistraction Chromium E2E **5.8.1**
+
+## 5.8.1 Daily Limit update recovery
+
+Foreground near-expiry control and pinned 5.7.12 / 5.8.0 upgrade scenarios keep the matching document focused while a pre-opened hidden browser manager replaces the extension. Require native deadline delivery, actual HTTP blocking, durable usage and DNR state. Native acceptance is pending.
 
 ## 5.8.0 UI acceptance
 
@@ -6,8 +10,8 @@ Existing native blocking-page and Main menu scenarios now record actual layout a
 
 ## Linux CI inventory (2026-12-30)
 
-Current grouped candidate: **157 = 81 core + 50 network + 16 lifecycle +
-1 overdue + 9 upgrade**, plus independent 24-case macOS sets. The old
+Current grouped candidate: **161 = 81 core + 50 network + 16 lifecycle +
+1 overdue + 13 upgrade**, plus independent 24-case macOS sets. The old
 131-case Linux core was cancelled after 128 successful bodies on `55d83af`;
 both macOS sets passed, with no observed direct-worker fallback. The new
 whole-file network shard retains the desktop/audio setup, 20-minute job limit,

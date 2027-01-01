@@ -2766,3 +2766,65 @@ test('permission diagnostics: telemetry storage failure does not become a reject
     assert.equal(errors.some(args => args.some(value => String(value).includes('Permission check telemetry could not be persisted'))), true);
   }, { supportsWindows: true, local: { is_migrated_to_local: true, telemetryConsent: focusStopConsent } });
 });
+
+for (const fixture of [
+  { name: 'active with cleared session and alarm', visible: true, session: {}, spent: 48, remainder: 417, recoveryCharge: 0 },
+  { name: 'active with retained session and alarm', visible: true, retained: true, spent: 48, remainder: 417, recoveryCharge: 1000 },
+  { name: 'hidden with cleared session and alarm', visible: false, session: {}, spent: 48, remainder: 417, recoveryCharge: 0 },
+  { name: 'exhausted with cleared session and alarm', visible: true, session: {}, spent: 60, remainder: 0, recoveryCharge: 0 },
+]) {
+  test(`Daily Limit update recovery: ${fixture.name}`, async () => {
+    const start = new Date(2026, 11, 30, 12).getTime();
+    const key = '21:general', alarmName = 'daily_limit_deadline';
+    const initialSpent = fixture.spent * 1000 + fixture.remainder;
+    const spentMs = api => {
+      const state = api.storage.local.data.dailyRuleUsage;
+      return state.usageSeconds[key] * 1000 + (state.usageRemaindersMs?.[key] || 0);
+    };
+    const probes = [];
+    await withUsageClock(start, async clock => {
+      await withWorker(async ({ api, alarm }) => {
+        api.tabs.values = [{ id: 10, windowId: 1, active: true, status: 'complete', url: 'https://daily-update.example/' }];
+        if (fixture.retained) api.alarmValues.set(alarmName, { name: alarmName, when: start - 1000 + 60000 - initialSpent });
+        probes.length = 0;
+        // No tab activation, navigation, visibility message or minute alarm
+        // may repair the foreground segment before this assertion.
+        await api.runtime.onInstalled.listeners[0]({ reason: 'update', previousVersion: '5.7.12' });
+        assert.equal(spentMs(api), initialSpent + fixture.recoveryCharge);
+        const usage = api.storage.local.data.dailyRuleUsage;
+        if (fixture.visible && fixture.spent < 60) {
+          const due = start + 60000 - spentMs(api);
+          assert.equal(api.alarmValues.get(alarmName)?.when, due, 'one-shot deadline restored on update');
+          assert.deepEqual(usage.lastSample, { timestamp: start, assignmentKeys: [key] });
+          assert.ok(probes.includes(10), 'retained document observed again');
+          assert.equal(api.dynamicRules.some(rule => rule.id === 21), false);
+          // This is a model of alarm delivery, not a browser timing test.
+          clock.set(due);
+          api.alarmValues.delete(alarmName);
+          await alarm({ name: alarmName, scheduledTime: due });
+          assert.equal(spentMs(api), 60000);
+          assert.ok(api.dynamicRules.some(rule => rule.id === 21), 'production deadline callback blocks exhausted rule');
+          assert.equal(api.alarmValues.has(alarmName), false);
+        } else {
+          assert.equal(api.alarmValues.has(alarmName), false);
+          assert.deepEqual(usage.lastSample?.assignmentKeys || [], []);
+          assert.equal(api.dynamicRules.some(rule => rule.id === 21), fixture.spent >= 60);
+          if (fixture.spent < 60) assert.ok(probes.includes(10), 'hidden matching document observed again');
+        }
+      }, {
+        session: fixture.session,
+        settings: { showNotifications: false },
+        local: { activeRuleListId: 'general', lastCheck: start,
+          rules: [makeDailyLimitRule(21, 'general', { blockURL: 'daily-update.example', minutes: 1 })],
+          dailyRuleUsage: { version: 2, date: getLocalDateKey(), usageSeconds: { [key]: fixture.spent },
+            usageRemaindersMs: { [key]: fixture.remainder },
+            lastSample: { timestamp: start - 1000, assignmentKeys: [key] } } },
+        scripting: { executeScript: async ({ target }) => {
+          probes.push(target.tabId);
+          return [{ frameId: 0, result: { visibilityState: fixture.visible ? 'visible' : 'hidden', hidden: !fixture.visible, hasFocus: fixture.visible } }];
+        } },
+        prepareApi: api => { api.windows.get = async id => ({ id, focused: true }); }
+      });
+    });
+  });
+}

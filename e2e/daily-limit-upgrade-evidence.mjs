@@ -89,3 +89,23 @@ export function assertRetainedDocument(before,after,visibility) {
   for(const key of ['url','timeOrigin','marker','value'])assert.equal(after[key],before[key],'retained document: '+key);
   assert.equal(after.visibility,visibility);
 }
+
+// A surviving native deadline is allowed. A replacement deadline needs a
+// corresponding foreground write and must preserve the remaining budget.
+export function assertActiveDeadline(before,events) {
+  const originalDue=deadline(before).scheduledTime;
+  const alarms=deliveries(events);
+  assert.equal(alarms.length,1,'one actual native deadline delivery');
+  let due=originalDue;
+  const writes=dailyWrites(events);
+  for(const creation of creates(events).filter(v=>v.sequence<alarms[0].sequence)) {
+    const preceding=writes.filter(v=>v.event.sequence<creation.sequence&&owners(v).includes(dailyKey)).at(-1);
+    assert.ok(preceding,'rearmed deadline has a native foreground accounting write');
+    due=assertNativeDeadline(preceding,creation);
+    assert.ok(due>=originalDue-1000,'update cannot shorten the pre-existing budget');
+    assert.ok(due<=originalDue+Math.max(0,preceding.dailyRuleUsage.lastSample.timestamp-before.dailyRuleUsage.lastSample.timestamp)+1000,
+      'update cannot grant more time than the unobserved interval');
+  }
+  assertNaturalExhaustion(events,due);
+  return due;
+}

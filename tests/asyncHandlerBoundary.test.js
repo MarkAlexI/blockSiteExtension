@@ -20,6 +20,7 @@ test('async handler boundary exposes only the approved coarse operations', () =>
     'startup',
     'tab_created',
     'tab_updated',
+    'update',
     'window_focus_changed'
   ]);
 });
