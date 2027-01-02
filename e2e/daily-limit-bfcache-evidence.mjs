@@ -53,3 +53,43 @@ export function resumedReceipt(events, before, started) {
   assertResumedBudget(before,resumed,started);
   return {resumed,creation,due:assertNativeDeadline(resumed,creation)};
 }
+
+// Only browser ActivityLog callbacks are update receipts; a successful WebUI
+// reload callback or a replacement manifest on disk alone is not installation.
+export function nativeUpdateReceipts(events) {
+  return events.filter(e=>e.category==='api_event_callback'&&e.api==='runtime.onInstalled')
+    .map(e=>({sequence:e.sequence,at:e.at,extensionId:e.extensionId,
+      details:{reason:e.args?.[0]?.reason,previousVersion:e.args?.[0]?.previousVersion}}));
+}
+
+export function assertUpgradeHop({before,after,events,expectedPreviousVersions,toVersion,
+  startedAt,observedAt,watermark,previousObservedAt=null}) {
+  const previousVersion=expectedPreviousVersions.at(-1);
+  assert.ok(previousVersion&&previousVersion!==toVersion,'each hop changes the installed version');
+  assert.equal(new Set(expectedPreviousVersions).size,expectedPreviousVersions.length);
+  assert.equal(before.version,previousVersion);
+  assert.equal(after.version,toVersion);
+  assert.ok(Number.isInteger(before.pid)&&before.pid>0);
+  assert.ok(typeof before.profile==='string'&&before.profile);
+  assert.match(before.id,/^[a-p]{32}$/);
+  assert.ok(typeof before.path==='string'&&before.path);
+  for(const key of ['pid','profile','id','path','location','state'])assert.equal(after[key],before[key],key+' survives the update');
+  assert.equal(before.location,'UNPACKED');
+  assert.equal(before.state,'ENABLED');
+  assert.deepEqual(events.map(e=>e.details),expectedPreviousVersions.map(previousVersion=>({reason:'update',previousVersion})),
+    'exact ordered native receipts (no missing, duplicate or reinstall receipt)');
+  assert.ok(events.every(e=>e.extensionId===before.id&&Number.isFinite(e.at)&&Number.isSafeInteger(e.sequence)&&e.sequence>0),
+    'receipts belong to the same installed extension');
+  for(let i=1;i<events.length;i++) {
+    assert.ok(events[i].sequence>events[i-1].sequence,'strictly increasing native sequence');
+    assert.ok(events[i].at>=events[i-1].at,'ordered native receipt timestamps');
+  }
+  assert.ok(Number.isSafeInteger(watermark)&&watermark>=0);
+  assert.ok(Number.isFinite(startedAt)&&Number.isFinite(observedAt)&&observedAt>=startedAt);
+  if(previousObservedAt!==null)assert.ok(startedAt>=previousObservedAt,'next installation follows previous receipt');
+  const latest=events.at(-1);
+  assert.ok(latest.sequence>watermark&&latest.at>=startedAt&&latest.at<=observedAt,
+    'latest native receipt belongs to this exact installation window');
+  assert.ok(events.slice(0,-1).every(e=>e.sequence<=watermark&&e.at<=startedAt),
+    'previous receipts predate this installation');
+}

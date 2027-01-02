@@ -244,13 +244,22 @@ for(const [label,baseline,update] of [
   }
 });
 
-for(const update of [false,true]) base(`native Daily Limit BFCache: ${update?'5.8.1 update':'current no-update control'}`,
+for(const scenario of [
+  {title:'current no-update control',baseline:null},
+  {title:'5.8.1 update',baseline:dailyLimitBfcacheUpgradeBaseline},
+  {title:`5.8.0 to 5.8.1 to ${expectedVersion} repeated update`,baseline:dailyLimitPatchUpgradeBaseline,
+    intermediate:dailyLimitBfcacheUpgradeBaseline}
+]) base(`native Daily Limit BFCache: ${scenario.title}`,
   {tag:['@native-visibility','@native-startup-restore','@native-activity-log']},async({},info)=>{
   assert.equal(info.project.use.headless,false);
   const current=path.resolve(process.env.BD_EXTENSION_PATH||fileURLToPath(new URL('..',import.meta.url)));
   const manifest=JSON.parse(await readFile(path.join(current,'manifest.json'),'utf8'));
   assert.equal(manifest.version,expectedVersion);
-  const previous=update?await readUpgradeBaseline(undefined,dailyLimitBfcacheUpgradeBaseline):null;
+  const previous=scenario.baseline?await readUpgradeBaseline(undefined,scenario.baseline):null;
+  const intermediate=scenario.intermediate?await readUpgradeBaseline(undefined,scenario.intermediate):null;
+  const update=Boolean(previous);
+  const stages=update?[...(intermediate?[{source:intermediate.runtime,manifest:intermediate.manifest,receipt:intermediate.receipt}]:[]),
+    {source:current,manifest}]:[];
   const root=await mkdtemp(path.join(tmpdir(),'bd-daily-bfcache-'));
   const stable=path.join(root,'runtime');await mkdir(stable);
   for(const name of runtimePaths)await cp(path.join(previous?.runtime||current,name),path.join(stable,name),{recursive:true});
@@ -258,13 +267,14 @@ for(const update of [false,true]) base(`native Daily Limit BFCache: ${update?'5.
   const e=new ExtensionHarness(path.join(root,'profile'),info,initial,stable);
   if(previous)e.upgradeBaseline=previous;
   e.allowNativeUpgradeManager=update;
-  const evidence={from:initial.version,to:manifest.version,update};
+  const evidence={from:initial.version,to:manifest.version,update,
+    baseline:previous?{commit:previous.receipt.commit,sha256:previous.receipt.sha256}:null};
   let desktop,server;
   try {
     server=await startNavigationCacheFixture();e.navigationFixture=server;
     desktop=await startNativeWindowManager(info.outputPath('desktop'));
     await e.launch({timezone:upgradeTimezone()});
-    await runDailyLimitBfcache(e,{current,manifest,root,stable,server,evidence,update});
+    await runDailyLimitBfcache(e,{manifest,root,stable,server,evidence,stages});
     assert.deepEqual(e.pageErrors,[]);
   }finally{
     try {
